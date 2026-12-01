@@ -56,15 +56,20 @@ export function applyAshWastesBiome(world, occupied, tryPlaceResource) {
     }
   }
 
-  // Guarantee accessible starter Iron Ore & Ember Shard nodes right along southern Ash Wastes edge
+  // Guarantee accessible starter Iron Ore, Ember Shard, Cinder Mushroom & deep Obsidian nodes
   const starterAshNodes = [
     [28, 15, 'iron_ore'],
     [34, 15, 'iron_ore'],
     [31, 13, 'iron_ore'],
     [30, 15, 'ember_node'],
     [35, 13, 'ember_node'],
+    [29, 15, 'cinder_mushroom'],
+    [33, 14, 'cinder_mushroom'],
+    [36, 15, 'cinder_mushroom'],
     [27, 14, 'dead_tree'],
     [36, 16, 'dead_tree'],
+    [30, 8, 'obsidian'],
+    [34, 7, 'obsidian'],
   ];
   for (const [tx, ty, kind] of starterAshNodes) {
     if (tiles[ty * cols + tx] === 4) continue;
@@ -74,15 +79,23 @@ export function applyAshWastesBiome(world, occupied, tryPlaceResource) {
     tryPlaceResource(tx, ty, kind);
   }
 
-  // Scatter deeper Ash Wastes nodes (iron ore veins, glowing ember crystals, charred trees)
-  for (let i = 0; i < 95; i++) {
+  // Scatter deeper Ash Wastes nodes (iron ore, ember crystals, cinder mushrooms, obsidian & dead trees)
+  for (let i = 0; i < 115; i++) {
     const tx = 3 + Math.floor(rng() * (cols - 6));
     const borderY = getAshBorderY(tx);
     const maxTy = Math.max(4, borderY - 1);
     const ty = 2 + Math.floor(rng() * (maxTy - 2));
     if (tiles[ty * cols + tx] === 4) continue;
     const roll = rng();
-    const kind = roll < 0.36 ? 'iron_ore' : roll < 0.66 ? 'ember_node' : 'dead_tree';
+    const kind = ty <= 9 && roll < 0.16
+      ? 'obsidian'
+      : roll < 0.34
+        ? 'iron_ore'
+        : roll < 0.56
+          ? 'ember_node'
+          : roll < 0.78
+            ? 'cinder_mushroom'
+            : 'dead_tree';
     tryPlaceResource(tx, ty, kind);
   }
 }

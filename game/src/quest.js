@@ -41,12 +41,15 @@ export function getBeaconQuestStatus(world, player) {
   }
   if (beacon) {
     const dist = Math.hypot(player.x - beacon.x, player.y - beacon.y);
+    const hasFuel = (player.inventory.beacon_fuel ?? 0) >= 1;
     return {
       stage: 'unlit',
-      label: 'BEACON: BUILT',
-      detail: dist <= 88 ? 'PRESS [E]/[N] TO LIGHT!' : 'APPROACH TO LIGHT',
+      label: hasFuel ? 'BEACON: FUEL READY' : 'BEACON: NEED FUEL',
+      detail: !hasFuel
+        ? 'CRAFT/TRADE BEACON FUEL'
+        : dist <= 88 ? 'PRESS [E]/[N] TO LIGHT!' : 'APPROACH TO LIGHT',
       readyToCraft: false,
-      canLight: dist <= 88,
+      canLight: dist <= 88 && hasFuel,
     };
   }
   if (player.pendingBuild === 'beacon') {
@@ -81,7 +84,12 @@ export function tryLightBeacon(world, player, audio) {
     addPopup(world, 'Move closer to Beacon', beacon.x, beacon.y - 16, '#ffd166');
     return false;
   }
+  if ((player.inventory.beacon_fuel ?? 0) < 1) {
+    addPopup(world, 'Need Beacon Fuel (Craft or Trade)', beacon.x, beacon.y - 18, '#ff9f87');
+    return false;
+  }
 
+  player.inventory.beacon_fuel -= 1;
   beacon.lit = true;
   world.quest.beaconBuilt = true;
   world.quest.beaconLit = true;

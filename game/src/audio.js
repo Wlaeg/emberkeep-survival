@@ -197,6 +197,26 @@ export function playSound(audio, effectName) {
       playTone(ctx, 'triangle', 587, 587, 0.18, 0.11, 0.24);
       playTone(ctx, 'sine', 784, 784, 0.42, 0.13, 0.36);
       break;
+    case 'crowScreech':
+      playTone(ctx, 'sawtooth', 1420, 920, 0.14, 0.08);
+      playTone(ctx, 'triangle', 1680, 1100, 0.10, 0.06, 0.05);
+      break;
+    case 'wispHum':
+      playTone(ctx, 'sine', 620, 480, 0.22, 0.07);
+      playTone(ctx, 'triangle', 930, 740, 0.18, 0.04, 0.04);
+      break;
+    case 'tradeCoin':
+      playTone(ctx, 'sine', 988, 1318, 0.08, 0.09);
+      playTone(ctx, 'sine', 1318, 1760, 0.12, 0.09, 0.06);
+      break;
+    case 'salveHeal':
+      playTone(ctx, 'sine', 523, 784, 0.18, 0.09);
+      playTone(ctx, 'triangle', 659, 988, 0.20, 0.08, 0.08);
+      break;
+    case 'fenceHit':
+      playTone(ctx, 'square', 145, 75, 0.08, 0.09);
+      playFilteredNoise(ctx, 'lowpass', 500, 0.07, 0.09);
+      break;
     default:
       break;
   }

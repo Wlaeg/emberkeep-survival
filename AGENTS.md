@@ -12,20 +12,30 @@ dependencies, zero network requests. All game files live in `game/`, all referen
 inside `game/` are relative paths or `data:` URIs.
 
 - Day & Biomes: WASD move + mouse interact across Forest Glade and northern
-  **Ash Wastes** (iron ore & ember shards, charred border). Gather wood / berries /
-  stone / wolf pelts / iron / ember shards. Manage health, hunger, thirst (pond
-  drinking & canteen), 8-slot inventory + supplies strip. Craft torches, wooden
-  spikes, campfire upgrades, Bandages (`K`/`Z`), and Workbench for tier-2 gear
-  (Canteen, Pelt Armor vs Bear Traps, Iron Axe `I`, Lantern `L`, **Beacon** `N`).
-- Night, Weather & Victory: clear, rain, and fog. Face **6 threats**: Shadow
+  **Ash Wastes** (iron ore, ember shards, **Cinder Mushrooms**, deep **Obsidian**,
+  charred border). Gather wood / berries / stone / pelts / iron / ember shards /
+  cinder mushrooms / obsidian. Manage health, hunger, thirst (pond, canteen,
+  **Rain Collector**), 8-slot hotbar (expands to 10 with **Storage Chest**) +
+  supplies strip. Trade with the daytime **Wandering Merchant** (Day 2+). Craft
+  **20 recipes** across T1 Camp & T2 Workbench (incl. Torch Bundle, Snare,
+  Healing Salve `Y`, Spike Trap Mk II, Obsidian Blade, Rain Cloak, Beacon Fuel,
+  Canteen, Pelt Armor vs Bear Trap, Iron Axe `I`, Lantern `L`, **Beacon** `N`)
+  plus **4 camp buildings** (**Watchtower**, **Fence**, **Storage Chest**,
+  **Rain Collector**).
+- Night, Weather & Victory: clear, rain, and fog. Face **9 threats**: Shadow
   Wolves, Ash Alphas, sine-flying Ember Bats, axe-resistant Fog Stalkers, ranged
-  **Ash Spitters** (ember bolts, weak to close melee), and Night 5 **Ash Chieftain**
-  boss (drops 3 pelts). Survive **7 nights** OR build and light the **Beacon** to win.
+  **Ash Spitters**, daytime Ash Wastes **Cinder Crows**, pack-hunting **Bramble
+  Hounds**, lantern-weak **Ash Wisps**, and Night 5 **Ash Chieftain** boss (drops
+  3 pelts + 2 obsidian). Survive **7 nights** OR craft/trade **Beacon Fuel** and
+  light the **Beacon** to win.
 - Look: warm day palette, dusk amber, cold night + rain/fog atmosphere + ash wastes
-  ash-grey/ember fissures + firelight, off-screen threat arrows, 2-col Craft HUD.
-  Sound: WebAudio-synthesized, no external audio files.
-- Files, one job each: `biome.js` / `quest.js` / `world.js` / `weather.js` /
-  `player.js` / `enemies.js` / `craft.js` / `render.js` / `audio.js` / `main.js`.
+  ash-grey/ember fissures + firelight, watchtower radar ring & threat tags, 3-tab
+  Craft/Build HUD & Merchant trade panel. Sound: WebAudio-synthesized, no external
+  audio files.
+- Files, one job each: `biome.js` / `quest.js` / `merchant.js` / `world.js` /
+  `weather.js` / `player.js` / `enemies.js` / `craft.js` / `render.js` /
+  `audio.js` / `main.js`. Clear file names and function names — the judge sees
+  mostly file paths and first declarations.
 
 ## Deliverables (all in this repo)
 

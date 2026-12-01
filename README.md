@@ -6,7 +6,7 @@
 
 **Emberkeep** is an original 2D top-down pixel-art survival game built with HTML5 Canvas 2D and WebAudio synthesis—zero external libraries, zero network requests, and playable offline in any modern desktop browser.
 
-You are the keeper of the last campfire. Gather timber, wild berries, and granite across the Forest Glade—then brave the **Ash Wastes** north of camp to mine **Iron Ore** and **Ember Shards**. Manage **HP, Hunger, Thirst, and Campfire Fuel** across changing weather (`Clear`, `Rain`, `Fog`), craft **13 survival & gear recipes** (including **Iron Axe**, **Lantern**, **Bandage**, **Canteen**, and the **Pelt Armor vs Bear Trap** trade-off), and fend off **6 distinct threats** (**Shadow Wolves**, **Ash Alphas**, **Ember Bats**, **Fog Stalkers**, ranged **Ash Spitters**, and the Night 5 **Ash Chieftain** mini-boss). Endure **7 nights** or build and ignite the **Beacon** to save Emberkeep!
+You are the keeper of the last campfire. Gather timber, wild berries, and granite across the Forest Glade—then brave the **Ash Wastes** north of camp to harvest **Iron Ore**, **Ember Shards**, **Cinder Mushrooms**, and rare deep **Obsidian**. Manage **HP, Hunger, Thirst, and Campfire Fuel** across changing weather (`Clear`, `Rain`, `Fog`), trade pelts and shards with the daytime **Wandering Merchant**, craft **20 recipes** (including **Torch Bundle**, **Snare**, **Healing Salve**, **Spike Trap Mk II**, **Obsidian Blade**, **Rain Cloak**, **Beacon Fuel**, **Iron Axe**, **Lantern**, **Canteen**, and **Pelt Armor vs Bear Trap**), erect **4 camp buildings** (**Watchtower**, **Fence**, **Storage Chest**, **Rain Collector**), and fend off **9 distinct threats** (**Shadow Wolves**, **Ash Alphas**, **Ember Bats**, **Fog Stalkers**, **Ash Spitters**, daytime **Cinder Crows**, pack-hunting **Bramble Hounds**, lantern-weak **Ash Wisps**, and the Night 5 **Ash Chieftain** boss). Endure **7 nights** or build, fuel, and ignite the **Beacon** to save Emberkeep!
 
 Enter or explore the competition on make.fun (referral code `19r9v80b`): [make.fun/c/best-survival-game-20261130-2200](https://make.fun/c/best-survival-game-20261130-2200?ref=19r9v80b)
 
@@ -14,14 +14,16 @@ Enter or explore the competition on make.fun (referral code `19r9v80b`): [make.f
 
 - **Move**: `W A S D` or Arrow keys
 - **Aim & Gather / Attack / Place / Light Beacon**: Mouse cursor + Left Click
-- **Drink / Refill Canteen / Eat Berry / Light Beacon**: `E` (lights nearby Beacon, drinks & refills near pond, sips Canteen, or eats berries) or Right Click
-- **Use Bandage (+40 HP)**: `Z` (or click the Bandage badge above the hotbar)
-- **Stoke Campfire**: `F` (or `[Q]` near the fire)
-- **Torch Sweep (Repel Wolves / Burn Fog Stalkers)**: `Space` (or Left Click with Torch selected)
-- **Plant Standing Torch**: `V` (or Right Click with Torch selected)
-- **Hotbar Slots**: `1`–`8` (Stone/Iron Axe, Torch, Wood, Berries, Stone, Wolf Pelt, Wooden Spikes, Bear Trap)
-- **Tier 1 Craft**: `Q` Stoke · `T` Torch · `B` Spikes · `U` Upgrade Fire · `G` Roast Berry · `C` Bench · `K` Bandage
-- **Tier 2 Craft (near Workbench)**: `J` Canteen · `H` Pelt Armor (-40% DMG) · `X` Bear Trap · `I` Iron Axe · `L` Lantern · `N` Craft/Light Beacon
+- **Interact (Merchant Trade / Beacon / Rain Collector / Storage Chest / Pond / Food)**: `E` or Right Click
+- **Switch Craft / Gear / Build Panel Tab**: `Tab` (or click `CAMP(10)` / `GEAR(10)` / `BUILD(4)`)
+- **Open / Close Wandering Merchant Trade Panel (Day 2+)**: `O` (`1`–`3` or Click to trade, `Esc` close)
+- **Heal**: `Z` Bandage (`+40 HP`) · `Y` Healing Salve (`+70 HP, +15 Hunger`)
+- **Stoke Campfire**: `F` (or `[Q]` near the fire; uses Wood or Beacon Fuel)
+- **Torch Sweep / Plant Torch**: `Space` Sweep · `V` Plant Standing Torch
+- **Hotbar Slots**: `1`–`8` (expanded to `1`–`0` with Storage Chest for Spikes Mk II & Snare)
+- **Tier 1 Craft (`CAMP`)**: `Q` Stoke · `T` Torch · `B` Spikes · `U` Upgrade Fire · `G` Roast Berry · `K` Bandage · `C` Bench · Click `3x Torch`, `Snare`, `Salve`
+- **Tier 2 Craft (`GEAR`, near Workbench)**: `J` Canteen · `H` Pelt Armor · `X` Bear Trap · `I` Iron Axe · `L` Lantern · `N` Craft/Light Beacon · Click `Rain Cloak`, `Spikes Mk2`, `Obs. Blade`, `Beac. Fuel`
+- **Camp Buildings (`BUILD`)**: Click `Fence Wall`, `Watchtower`, `Storage Chest`, or `Rain Collector`, then Left Click ground to place
 - **Utility**: `M` Mute Audio · `P` Pause · `R` Restart
 
 ## Run Locally

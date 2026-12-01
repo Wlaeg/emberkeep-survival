@@ -1,6 +1,6 @@
 // World generation, day-night rhythm, campfire sanctuary, resources, structures, and weather particles.
 
-import { createWeatherState, getWeatherModifiers, rollDailyWeather } from './weather.js';
+import { createWeatherState, getPlayerWeatherMods, getWeatherModifiers, rollDailyWeather } from './weather.js';
 import { applyAshWastesBiome, getBiomeAt } from './biome.js';
 import { createQuestState } from './quest.js';
 
@@ -73,7 +73,13 @@ export function createWorld(seed = 4219) {
     if (dist < 2.6) return false;
     occupied.add(key);
 
-    const maxHp = (kind === 'rock' || kind === 'iron_ore') ? 4 : (kind === 'tree' || kind === 'ember_node') ? 3 : 2;
+    const maxHp = kind === 'obsidian'
+      ? 5
+      : (kind === 'rock' || kind === 'iron_ore')
+        ? 4
+        : (kind === 'tree' || kind === 'ember_node')
+          ? 3
+          : 2;
     resources.push({
       id: nextId++,
       kind,
@@ -151,6 +157,17 @@ export function createWorld(seed = 4219) {
     darkness: 0,
     weather: createWeatherState(),
     quest: createQuestState(),
+    merchant: {
+      present: false,
+      announcedDay: 0,
+      leftDay: 0,
+      x: (campTileX - 3 + 0.5) * tileSize,
+      y: (campTileY - 2 + 0.5) * tileSize,
+      radius: 10,
+      bobPhase: 0,
+      lineIndex: 0,
+      lineTimer: 4.0,
+    },
     threatBanner: { title: '', detail: '', timer: 0, maxTimer: 5.5 },
     weatherTimer: 0,
     nextEntityId: 1000,
@@ -161,6 +178,9 @@ export function createWorld(seed = 4219) {
       gatheredPelts: 0,
       gatheredIron: 0,
       gatheredShards: 0,
+      gatheredMushrooms: 0,
+      gatheredObsidian: 0,
+      tradesCompleted: 0,
       structuresBuilt: 0,
       wolvesRepelled: 0,
       wolvesSlain: 0,
@@ -208,6 +228,11 @@ export function updateDayNightCycle(world, dt) {
         }
       }
     }
+    for (const s of world.structures) {
+      if (s.kind === 'rain_collector' && s.hp > 0 && s.waterCharges < s.maxCharges) {
+        s.waterCharges = Math.min(s.maxCharges, (s.waterCharges ?? 0) + 1);
+      }
+    }
   }
 
   const mods = getWeatherModifiers(world);
@@ -233,7 +258,7 @@ export function updateDayNightCycle(world, dt) {
   return prevPhase !== world.phase ? world.phase : null;
 }
 
-export function updateCampfire(world, dt) {
+export function updateCampfire(world, dt, player = null) {
   const fire = world.campfire;
   if (fire.fuel <= 0) {
     fire.fuel = 0;
@@ -242,7 +267,7 @@ export function updateCampfire(world, dt) {
     return;
   }
 
-  const mods = getWeatherModifiers(world);
+  const mods = getPlayerWeatherMods(world, player);
   const nightFactor = world.phase === 'night' ? 1.32 : world.phase === 'dusk' ? 1.12 : 0.85;
   const burnRate = WORLD_CONFIG.campfireBurnPerSec[fire.tier] * nightFactor * mods.fireBurnScale;
   fire.fuel = Math.max(0, fire.fuel - burnRate * dt);
@@ -299,6 +324,26 @@ export function getLightSources(world, player = null) {
         radius: s.lit ? 260 : 38,
         strength: s.lit ? 1.0 : 0.55,
       });
+    } else if (s.kind === 'watchtower' && s.hp > 0) {
+      sources.push({
+        x: s.x,
+        y: s.y,
+        radius: 68,
+        strength: 0.65,
+      });
+    }
+  }
+  if (world.merchant && world.merchant.present) {
+    sources.push({
+      x: world.merchant.x,
+      y: world.merchant.y,
+      radius: 74,
+      strength: 0.72,
+    });
+  }
+  for (const r of world.resources) {
+    if (!r.depleted && r.kind === 'cinder_mushroom') {
+      sources.push({ x: r.x, y: r.y, radius: 26, strength: 0.35 });
     }
   }
   if (player && player.hp > 0) {
@@ -373,6 +418,8 @@ export function spawnParticles(world, x, y, color, count = 8, speed = 55, lit = 
   }
 }
 
+const SOLID_KINDS = new Set(['workbench', 'beacon', 'watchtower', 'fence', 'storage_chest', 'rain_collector']);
+
 export function isTileBlocked(world, tx, ty) {
   if (tx < 0 || ty < 0 || tx >= world.cols || ty >= world.rows) return true;
   if (world.tiles[ty * world.cols + tx] === 4) return true;
@@ -381,50 +428,35 @@ export function isTileBlocked(world, tx, ty) {
     if (!r.depleted && r.tx === tx && r.ty === ty) return true;
   }
   for (const s of world.structures) {
-    if ((s.kind === 'workbench' || s.kind === 'beacon') && s.tx === tx && s.ty === ty) return true;
+    if (SOLID_KINDS.has(s.kind) && s.hp > 0 && s.tx === tx && s.ty === ty) return true;
   }
   return false;
 }
+
+const CHIP_COLS = {
+  tree: '#7c5333', dead_tree: '#7c5333', iron_ore: '#748ffc', ember_node: '#ff7b29',
+  cinder_mushroom: '#ff7b29', obsidian: '#9775fa', rock: '#9ba7b8', bush: '#d94854',
+};
 
 export function damageResourceNode(world, node, dmg = 1) {
   if (node.depleted) return null;
   node.hp -= dmg;
   node.shake = 0.22;
-
-  const chipColor = (node.kind === 'tree' || node.kind === 'dead_tree')
-    ? '#7c5333'
-    : node.kind === 'iron_ore'
-      ? '#748ffc'
-      : node.kind === 'ember_node'
-        ? '#ff7b29'
-        : node.kind === 'rock'
-          ? '#9ba7b8'
-          : '#d94854';
-  spawnParticles(world, node.x, node.y - 4, chipColor, 6, 48, node.kind === 'ember_node');
-
+  const lit = node.kind === 'ember_node' || node.kind === 'cinder_mushroom';
+  spawnParticles(world, node.x, node.y - 4, CHIP_COLS[node.kind] ?? '#d94854', 6, 48, lit);
   if (node.hp > 0) return { destroyed: false };
 
   node.depleted = true;
-  node.regrowDays = node.kind === 'bush' ? 1 : 2;
-
-  if (node.kind === 'tree') {
-    spawnPickup(world, 'wood', node.x - 4, node.y + 2, 2);
-    spawnPickup(world, 'wood', node.x + 5, node.y - 2, 2);
-  } else if (node.kind === 'dead_tree') {
-    spawnPickup(world, 'wood', node.x - 3, node.y + 2, 2);
-    if (world.rng() < 0.35) spawnPickup(world, 'ember_shard', node.x + 4, node.y - 2, 1);
-  } else if (node.kind === 'bush') {
-    spawnPickup(world, 'berries', node.x, node.y, 2);
-  } else if (node.kind === 'iron_ore') {
-    spawnPickup(world, 'iron', node.x - 3, node.y, 1);
-    spawnPickup(world, 'iron', node.x + 4, node.y + 2, 1);
-  } else if (node.kind === 'ember_node') {
-    spawnPickup(world, 'ember_shard', node.x - 2, node.y, 1);
-    spawnPickup(world, 'ember_shard', node.x + 3, node.y + 2, 1);
-  } else {
-    spawnPickup(world, 'stone', node.x - 3, node.y, 1);
-    spawnPickup(world, 'stone', node.x + 4, node.y + 2, 2);
-  }
+  node.regrowDays = (node.kind === 'bush' || node.kind === 'cinder_mushroom') ? 1 : 2;
+  const x = node.x; const y = node.y;
+  if (node.kind === 'tree') { spawnPickup(world, 'wood', x - 4, y + 2, 2); spawnPickup(world, 'wood', x + 5, y - 2, 2); }
+  else if (node.kind === 'dead_tree') { spawnPickup(world, 'wood', x - 3, y + 2, 2); if (world.rng() < 0.35) spawnPickup(world, 'ember_shard', x + 4, y - 2, 1); }
+  else if (node.kind === 'bush') spawnPickup(world, 'berries', x, y, 2);
+  else if (node.kind === 'cinder_mushroom') spawnPickup(world, 'cinder_mushroom', x, y, 2);
+  else if (node.kind === 'obsidian') { spawnPickup(world, 'obsidian', x - 2, y, 1); if (world.rng() < 0.5) spawnPickup(world, 'obsidian', x + 3, y + 2, 1); }
+  else if (node.kind === 'iron_ore') { spawnPickup(world, 'iron', x - 3, y, 1); spawnPickup(world, 'iron', x + 4, y + 2, 1); }
+  else if (node.kind === 'ember_node') { spawnPickup(world, 'ember_shard', x - 2, y, 1); spawnPickup(world, 'ember_shard', x + 3, y + 2, 1); }
+  else { spawnPickup(world, 'stone', x - 3, y, 1); spawnPickup(world, 'stone', x + 4, y + 2, 2); }
   return { destroyed: true, kind: node.kind };
 }
 
@@ -484,6 +516,27 @@ export function updateWorldEntities(world, dt, camera) {
       if (s.decayTimer > 0) {
         s.decayTimer -= dt;
         if (s.decayTimer <= 0) s.hp = 0;
+      }
+    } else if (s.kind === 'rain_collector' && s.hp > 0) {
+      if (world.weather.kind === 'rain' && (s.waterCharges ?? 0) < (s.maxCharges ?? 3)) {
+        s.fillTimer = (s.fillTimer ?? 10) - dt;
+        if (s.fillTimer <= 0) {
+          s.fillTimer = 10;
+          s.waterCharges = Math.min(s.maxCharges ?? 3, (s.waterCharges ?? 0) + 1);
+          spawnParticles(world, s.x, s.y - 6, '#74c0fc', 6, 30, false);
+          addPopup(world, `Rain Collector ${s.waterCharges}/${s.maxCharges}`, s.x, s.y - 14, '#a5d8ff');
+        }
+      }
+    } else if (s.kind === 'snare' && s.hp > 0) {
+      s.catchTimer = (s.catchTimer ?? 25) - dt;
+      if (s.catchTimer <= 0 && (s.usesLeft ?? 3) > 0) {
+        s.usesLeft -= 1;
+        s.catchTimer = 25;
+        s.flash = 0.25;
+        spawnPickup(world, 'berries', s.x + (world.rng() - 0.5) * 10, s.y + 4, 2);
+        spawnParticles(world, s.x, s.y - 2, '#b2f2bb', 7, 36, false);
+        addPopup(world, 'Snare caught prey! +2 Berry', s.x, s.y - 14, '#b2f2bb');
+        if (s.usesLeft <= 0) s.hp = 0;
       }
     }
     if (s.flash > 0) s.flash = Math.max(0, s.flash - dt);

@@ -56,42 +56,56 @@ export function getWeatherModifiers(world) {
   return WEATHER_MODIFIERS[kind] ?? WEATHER_MODIFIERS.clear;
 }
 
+export function getPlayerWeatherMods(world, player) {
+  const base = getWeatherModifiers(world);
+  const kind = world.weather?.kind ?? 'clear';
+  if (!player || !player.hasRainCloak) {
+    return { ...base, extraArmor: 0 };
+  }
+  return {
+    ...base,
+    fireRadiusScale: kind === 'rain' ? 0.94 : base.fireRadiusScale,
+    thirstDrainScale: kind === 'rain' ? base.thirstDrainScale * 0.5 : base.thirstDrainScale,
+    extraArmor: (kind === 'rain' || kind === 'fog') ? 0.10 : 0,
+  };
+}
+
 export function getNightThreatForecast(day, weatherKind) {
   if (day === 1) {
     return {
       title: 'NIGHT 1/7 · SHADOW WOLVES PROWL',
-      detail: 'Feed the campfire and gather Iron & Shards up north!',
+      detail: 'Feed the fire · Watch Cinder Crows in Ash Wastes!',
     };
   }
   if (day === 5) {
     return {
       title: 'NIGHT 5/7 · ASH CHIEFTAIN BOSS APPROACHES!',
-      detail: 'Massive beast drops 3 Wolf Pelts! Watch ember spitters!',
+      detail: 'Drops 3 Pelts & 2 Obsidian! Watch Bramble Hounds & Spitters!',
     };
   }
   if (day >= 7) {
     return {
       title: `NIGHT ${day}/7 · FINAL SIEGE · LIGHT THE BEACON!`,
-      detail: 'Endure till dawn or ignite the Beacon to win!',
+      detail: 'Endure till dawn or fuel & ignite the Beacon to win!',
     };
   }
   if (weatherKind === 'rain') {
     return {
-      title: `NIGHT ${day}/7 · RAIN & EMBER BATS`,
-      detail: 'Rain drains fire faster — flying bats bypass ground spikes!',
+      title: `NIGHT ${day}/7 · RAIN, BATS & BRAMBLE HOUNDS`,
+      detail: 'Rain Collector fills · Rain Cloak shields fire & thirst!',
     };
   }
   if (weatherKind === 'fog') {
     return {
-      title: `NIGHT ${day}/7 · FOG STALKERS & SPITTERS`,
-      detail: 'Stalkers resist axes (use Torch) · Close in on Ash Spitters!',
+      title: `NIGHT ${day}/7 · FOG STALKERS & ASH WISPS`,
+      detail: 'Lantern burns Ash Wisps 2x · Torch repels Fog Stalkers!',
     };
   }
   return {
-    title: `NIGHT ${day}/7 · ${day >= 3 ? 'ASH SPITTERS & PACK' : 'PACK & EMBER BATS'}`,
+    title: `NIGHT ${day}/7 · ${day >= 3 ? 'ASH SPITTERS & HOUND PACK' : 'HOUND PACK & EMBER BATS'}`,
     detail: day >= 3
-      ? 'Dodge ranged ember bolts — close-range Axe hits Spitters for 1.5x!'
-      : 'Alpha wolves and Ember Bats close in from the dark!',
+      ? 'Use Fences to funnel hounds · Close in on Ash Spitters!'
+      : 'Fast Bramble Hounds hunt in packs · Build Fences & Spikes!',
   };
 }
 

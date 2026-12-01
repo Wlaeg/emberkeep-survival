@@ -4,9 +4,10 @@ import { createWorld, updateCampfire, updateDayNightCycle, updateWorldEntities, 
 import { getBiomeAt } from './biome.js';
 import { checkVictoryCondition, getBeaconQuestStatus, getBeaconStructure, MAX_NIGHTS, tryLightBeacon } from './quest.js';
 import { getNightThreatForecast, updateWeatherEffects } from './weather.js';
-import { createPlayer, damagePlayer, performPrimaryAction, selectSlot, stokeCampfire, triggerKillShake, triggerTorchSweep, updatePlayer, useBandage, useHydrationOrFood } from './player.js';
+import { createPlayer, damagePlayer, performPrimaryAction, selectSlot, stokeCampfire, triggerKillShake, triggerTorchSweep, updatePlayer, useBandage, useHealingSalve, useHydrationOrFood } from './player.js';
 import { CRAFT_RECIPES, executeCraftRecipe, placeStructure } from './craft.js';
 import { createEnemyManager, updateEnemies, updateProjectiles } from './enemies.js';
+import { executeMerchantTrade, MERCHANT_OFFERS, updateMerchant } from './merchant.js';
 import { createAudioEngine, playSound, toggleMute, unlockAudio } from './audio.js';
 import { createRenderer, renderFrame } from './render.js';
 
@@ -22,6 +23,10 @@ export function createGameState(seed = 4219, mode = 'title') {
     world,
     player,
     enemyManager,
+    ui: {
+      craftTab: 'camp', // 'camp' | 'gear' | 'build'
+      merchantOpen: false,
+    },
     camera: {
       x: player.x - 320,
       y: player.y - 180,
@@ -43,9 +48,12 @@ function updateCamera(state, canvas, dt) {
   camera.viewW = canvas.width / WORLD_SCALE;
   camera.viewH = canvas.height / WORLD_SCALE;
 
-  // Gentle mouse look-ahead so threats approaching from darkness are visible earlier
-  const lookOffsetX = Math.max(-44, Math.min(44, (input.mouseScreenX - canvas.width / 2) * 0.10));
-  const lookOffsetY = Math.max(-32, Math.min(32, (input.mouseScreenY - canvas.height / 2) * 0.10));
+  const hasTower = world.structures.some((s) => s.kind === 'watchtower' && s.hp > 0);
+  const lookScale = hasTower ? 1.2 : 1.0;
+  const maxX = Math.round(44 * lookScale);
+  const maxY = Math.round(32 * lookScale);
+  const lookOffsetX = Math.max(-maxX, Math.min(maxX, (input.mouseScreenX - canvas.width / 2) * 0.10 * lookScale));
+  const lookOffsetY = Math.max(-maxY, Math.min(maxY, (input.mouseScreenY - canvas.height / 2) * 0.10 * lookScale));
   const targetX = player.x + lookOffsetX - camera.viewW / 2;
   const targetY = player.y + lookOffsetY - camera.viewH / 2;
 
@@ -61,7 +69,7 @@ function updateCamera(state, canvas, dt) {
 
 export function stepSimulation(state, dt, audio, canvas) {
   if (state.mode === 'title' || state.mode === 'victory') {
-    updateCampfire(state.world, dt * 0.25);
+    updateCampfire(state.world, dt * 0.25, state.player);
     state.world.campfire.fuel = Math.max(72, state.world.campfire.fuel);
     updateWorldEntities(state.world, dt, state.camera);
     updateCamera(state, canvas, dt);
@@ -83,19 +91,21 @@ export function stepSimulation(state, dt, audio, canvas) {
     playSound(audio, 'duskHorn');
   } else if (phaseChanged === 'night') {
     addPopup(state.world, `Night ${Math.min(MAX_NIGHTS, state.world.day)}/${MAX_NIGHTS} begins!`, state.player.x, state.player.y - 24, '#8bb8ff');
-  } else if (phaseChanged === 'dawn') {
-    if (state.world.day <= MAX_NIGHTS) {
-      addPopup(
-        state.world,
-        `Day ${state.world.day}/${MAX_NIGHTS} · ${state.world.weather.kind.toUpperCase()}`,
-        state.player.x,
-        state.player.y - 24,
-        '#ffd166',
-      );
-    }
+  } else if (phaseChanged === 'dawn' && state.world.day <= MAX_NIGHTS) {
+    addPopup(
+      state.world,
+      `Day ${state.world.day}/${MAX_NIGHTS} · ${state.world.weather.kind.toUpperCase()}`,
+      state.player.x,
+      state.player.y - 24,
+      '#ffd166',
+    );
   }
 
-  updateCampfire(state.world, dt);
+  updateCampfire(state.world, dt, state.player);
+  updateMerchant(state.world, dt, audio);
+  if (!state.world.merchant?.present && state.ui) {
+    state.ui.merchantOpen = false;
+  }
   updatePlayer(state.world, state.player, state.input, dt, audio);
   updateEnemies(
     state.world,
@@ -135,6 +145,7 @@ function resetPlayState(state) {
   state.world = fresh.world;
   state.player = fresh.player;
   state.enemyManager = fresh.enemyManager;
+  state.ui = fresh.ui;
   state.camera = fresh.camera;
   const statusEl = document.getElementById('status');
   updateAccessibleStatus(statusEl, state);
@@ -167,16 +178,12 @@ export function bindControls(canvas, renderer, state, audio) {
     state.input.mouseWorldY = state.camera.y + sy / WORLD_SCALE;
 
     if (state.mode === 'title') {
-      if (hitRect(renderer.uiHits.playBtn, sx, sy) || evt.button === 0) {
-        state.mode = 'playing';
-      }
+      if (hitRect(renderer.uiHits.playBtn, sx, sy) || evt.button === 0) state.mode = 'playing';
       return;
     }
 
     if (state.mode === 'gameover' || state.mode === 'victory') {
-      if (hitRect(renderer.uiHits.restartBtn, sx, sy) || evt.button === 0) {
-        resetPlayState(state);
-      }
+      if (hitRect(renderer.uiHits.restartBtn, sx, sy) || evt.button === 0) resetPlayState(state);
       return;
     }
 
@@ -188,15 +195,35 @@ export function bindControls(canvas, renderer, state, audio) {
         const ty = Math.floor(state.input.mouseWorldY / state.world.tileSize);
         placeStructure(state.world, state.player, 'standing_torch', tx, ty, audio);
       } else {
-        useHydrationOrFood(state.world, state.player, audio);
+        useHydrationOrFood(state.world, state.player, audio, state);
       }
       return;
     }
 
     if (evt.button !== 0) return;
 
+    if (hitRect(renderer.uiHits.merchantCloseBtn, sx, sy)) {
+      state.ui.merchantOpen = false;
+      return;
+    }
+    for (const off of renderer.uiHits.merchantOffers) {
+      if (hitRect(off, sx, sy)) {
+        executeMerchantTrade(state.world, state.player, off.id, audio);
+        return;
+      }
+    }
+    for (const tab of renderer.uiHits.craftTabs) {
+      if (hitRect(tab, sx, sy)) {
+        state.ui.craftTab = tab.id;
+        return;
+      }
+    }
     if (hitRect(renderer.uiHits.bandageBtn, sx, sy)) {
       useBandage(state.world, state.player, audio);
+      return;
+    }
+    if (hitRect(renderer.uiHits.salveBtn, sx, sy)) {
+      useHealingSalve(state.world, state.player, audio);
       return;
     }
     for (const card of renderer.uiHits.craftCards) {
@@ -218,6 +245,7 @@ export function bindControls(canvas, renderer, state, audio) {
       state.enemyManager,
       { x: state.input.mouseWorldX, y: state.input.mouseWorldY },
       audio,
+      state,
     );
   });
 
@@ -249,13 +277,34 @@ export function bindControls(canvas, renderer, state, audio) {
 
     if (state.mode !== 'playing' || state.paused) return;
 
-    if (evt.code.startsWith('Digit')) {
-      const idx = Number(evt.code.replace('Digit', '')) - 1;
-      if (idx >= 0 && idx < 8) selectSlot(state.player, idx);
+    if (evt.code === 'Tab') {
+      evt.preventDefault();
+      const order = ['camp', 'gear', 'build'];
+      const cur = order.indexOf(state.ui.craftTab);
+      state.ui.craftTab = order[(cur + 1) % order.length];
+    } else if (evt.code === 'KeyO') {
+      if (state.world.merchant?.present) {
+        state.ui.merchantOpen = !state.ui.merchantOpen;
+      } else {
+        addPopup(state.world, 'Merchant arrives Day 2', state.player.x, state.player.y - 16, '#ffd166');
+      }
+    } else if (evt.code === 'Escape') {
+      if (state.ui.merchantOpen) state.ui.merchantOpen = false;
+      else if (state.player.pendingBuild) state.player.pendingBuild = null;
+    } else if (evt.code.startsWith('Digit')) {
+      const num = Number(evt.code.replace('Digit', ''));
+      if (state.ui.merchantOpen && state.world.merchant?.present && num >= 1 && num <= MERCHANT_OFFERS.length) {
+        executeMerchantTrade(state.world, state.player, MERCHANT_OFFERS[num - 1].id, audio);
+      } else {
+        const idx = num === 0 ? 9 : num - 1;
+        if (idx >= 0 && idx < 10) selectSlot(state.player, idx);
+      }
     } else if (evt.code === 'KeyE') {
-      useHydrationOrFood(state.world, state.player, audio);
+      useHydrationOrFood(state.world, state.player, audio, state);
     } else if (evt.code === 'KeyZ') {
       useBandage(state.world, state.player, audio);
+    } else if (evt.code === 'KeyY') {
+      useHealingSalve(state.world, state.player, audio);
     } else if (evt.code === 'KeyN') {
       const beacon = getBeaconStructure(state.world);
       if (beacon && !beacon.lit) {
@@ -273,7 +322,7 @@ export function bindControls(canvas, renderer, state, audio) {
       const ty = Math.floor(state.input.mouseWorldY / state.world.tileSize);
       placeStructure(state.world, state.player, 'standing_torch', tx, ty, audio);
     } else {
-      const recipe = CRAFT_RECIPES.find((r) => `Key${r.key}` === evt.code);
+      const recipe = CRAFT_RECIPES.find((r) => r.key && `Key${r.key}` === evt.code);
       if (recipe) executeCraftRecipe(state.world, state.player, recipe.id, audio);
     }
   });
@@ -285,14 +334,14 @@ export function bindControls(canvas, renderer, state, audio) {
 
 function updateAccessibleStatus(statusEl, state) {
   if (!statusEl) return;
-  const { world, player, enemyManager } = state;
+  const { world, player, enemyManager, ui } = state;
   const tx = Math.floor(player.x / world.tileSize);
   const ty = Math.floor(player.y / world.tileSize);
   const biome = getBiomeAt(world, player.x, player.y);
   const quest = getBeaconQuestStatus(world, player);
   const boss = enemyManager.wolves.find((w) => w.isBoss && w.hp > 0);
   const bossText = boss ? `, Boss ${Math.ceil(boss.hp)}/${boss.maxHp}` : '';
-  statusEl.textContent = `[${state.mode}] Night ${Math.min(MAX_NIGHTS, world.day)}/${MAX_NIGHTS} ${world.phase} [${world.weather.kind}] biome:${biome} at ${tx},${ty}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Thirst ${Math.ceil(player.thirst)}, Fire ${Math.ceil(world.campfire.fuel)}, Fe ${player.inventory.iron ?? 0}, Sh ${player.inventory.ember_shard ?? 0}, Bdg ${player.inventory.bandage ?? 0}, ${quest.label}, Enemies ${enemyManager.wolves.length}${bossText}.`;
+  statusEl.textContent = `[${state.mode}] Night ${Math.min(MAX_NIGHTS, world.day)}/${MAX_NIGHTS} ${world.phase} [${world.weather.kind}] biome:${biome} at ${tx},${ty}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Thirst ${Math.ceil(player.thirst)}, Fire ${Math.ceil(world.campfire.fuel)}, Fe ${player.inventory.iron ?? 0}, Sh ${player.inventory.ember_shard ?? 0}, Mush ${player.inventory.cinder_mushroom ?? 0}, Obs ${player.inventory.obsidian ?? 0}, Fuel ${player.inventory.beacon_fuel ?? 0}, Slv ${player.inventory.healing_salve ?? 0}, Tab:${ui?.craftTab || 'camp'}, Merch:${world.merchant?.present ? 'on' : 'off'}, Chest:${player.hasStorageChest ? 'on' : 'off'}, ${quest.label}, Enemies ${enemyManager.wolves.length}${bossText}.`;
 }
 
 export function startGameLoop() {
