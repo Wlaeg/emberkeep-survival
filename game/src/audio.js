@@ -1,0 +1,146 @@
+// Pure WebAudio procedural sound synthesizer (zero external audio assets).
+
+export function createAudioEngine() {
+  return {
+    ctx: null,
+    muted: false,
+    noiseBuffer: null,
+  };
+}
+
+export function unlockAudio(audio) {
+  if (!audio) return;
+  try {
+    if (!audio.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      audio.ctx = new AudioCtx();
+      const len = audio.ctx.sampleRate;
+      const buf = audio.ctx.createBuffer(1, len, audio.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      audio.noiseBuffer = buf;
+    }
+    if (audio.ctx.state === 'suspended') {
+      audio.ctx.resume().catch(() => {});
+    }
+  } catch {
+    // Ignore audio initialization failures in restricted environments
+  }
+}
+
+export function toggleMute(audio) {
+  if (!audio) return false;
+  audio.muted = !audio.muted;
+  return audio.muted;
+}
+
+function playTone(ctx, type, freqStart, freqEnd, duration, gainPeak, delay = 0) {
+  const now = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freqStart, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+function playFilteredNoise(audio, filterType, freq, duration, gainPeak, delay = 0) {
+  if (!audio.ctx || !audio.noiseBuffer) return;
+  const now = audio.ctx.currentTime + delay;
+  const src = audio.ctx.createBufferSource();
+  src.buffer = audio.noiseBuffer;
+  const filter = audio.ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(freq, now);
+  const gain = audio.ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(audio.ctx.destination);
+  src.start(now);
+  src.stop(now + duration + 0.02);
+}
+
+export function playSound(audio, effectName) {
+  if (!audio || audio.muted || !audio.ctx || audio.ctx.state !== 'running') return;
+  const ctx = audio.ctx;
+
+  switch (effectName) {
+    case 'chop':
+      playTone(ctx, 'triangle', 165, 68, 0.11, 0.14);
+      playFilteredNoise(audio, 'lowpass', 620, 0.09, 0.11);
+      break;
+    case 'mine':
+      playTone(ctx, 'square', 680, 310, 0.08, 0.08);
+      playTone(ctx, 'triangle', 1120, 880, 0.06, 0.05);
+      break;
+    case 'berry':
+      playFilteredNoise(audio, 'bandpass', 1800, 0.08, 0.09);
+      playTone(ctx, 'sine', 420, 560, 0.07, 0.06);
+      break;
+    case 'pickup':
+      playTone(ctx, 'sine', 540, 740, 0.07, 0.08);
+      playTone(ctx, 'sine', 760, 980, 0.08, 0.07, 0.045);
+      break;
+    case 'eat':
+      playTone(ctx, 'triangle', 320, 480, 0.12, 0.08);
+      playTone(ctx, 'sine', 520, 660, 0.10, 0.06, 0.08);
+      break;
+    case 'stoke':
+      playFilteredNoise(audio, 'bandpass', 520, 0.28, 0.15);
+      playTone(ctx, 'sawtooth', 140, 240, 0.18, 0.06);
+      break;
+    case 'craft':
+      playTone(ctx, 'triangle', 360, 520, 0.09, 0.09);
+      playTone(ctx, 'triangle', 540, 720, 0.11, 0.09, 0.07);
+      break;
+    case 'build':
+      playTone(ctx, 'square', 190, 95, 0.12, 0.10);
+      playFilteredNoise(audio, 'lowpass', 740, 0.12, 0.12);
+      break;
+    case 'upgrade':
+      playTone(ctx, 'triangle', 330, 440, 0.14, 0.10);
+      playTone(ctx, 'triangle', 440, 660, 0.16, 0.10, 0.09);
+      playTone(ctx, 'sine', 660, 880, 0.22, 0.10, 0.18);
+      break;
+    case 'torchSwing':
+      playFilteredNoise(audio, 'bandpass', 950, 0.22, 0.16);
+      playTone(ctx, 'sawtooth', 240, 120, 0.18, 0.07);
+      break;
+    case 'wolfGrowl':
+      playTone(ctx, 'sawtooth', 110, 74, 0.26, 0.09);
+      break;
+    case 'wolfRepel':
+      playTone(ctx, 'sawtooth', 420, 180, 0.22, 0.11);
+      playFilteredNoise(audio, 'highpass', 1400, 0.15, 0.09);
+      break;
+    case 'spikeHit':
+      playTone(ctx, 'square', 280, 90, 0.10, 0.10);
+      playFilteredNoise(audio, 'bandpass', 1200, 0.08, 0.10);
+      break;
+    case 'hurt':
+      playTone(ctx, 'sawtooth', 180, 62, 0.20, 0.15);
+      playFilteredNoise(audio, 'lowpass', 420, 0.18, 0.14);
+      break;
+    case 'dawn':
+      playTone(ctx, 'sine', 392, 392, 0.25, 0.09);
+      playTone(ctx, 'sine', 494, 494, 0.28, 0.08, 0.12);
+      playTone(ctx, 'sine', 587, 587, 0.36, 0.09, 0.24);
+      break;
+    case 'gameover':
+      playTone(ctx, 'sawtooth', 220, 110, 0.30, 0.12);
+      playTone(ctx, 'sawtooth', 165, 72, 0.48, 0.12, 0.22);
+      break;
+    default:
+      break;
+  }
+}

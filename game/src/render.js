@@ -1,0 +1,1124 @@
+// Procedural pixel-art sprite atlas, day/night dynamic lighting pass, world rendering, and unified pixel HUD.
+
+import { CRAFT_RECIPES, canCraftRecipe, getCampfireUpgradeCost, validatePlacement } from './craft.js';
+import { HOTBAR_SLOTS } from './player.js';
+import { getLightSources } from './world.js';
+
+const WORLD_SCALE = 2;
+
+function makeSprite(w, h, drawFn) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  drawFn(ctx, w, h);
+  return c;
+}
+
+function drawPixelGrid(ctx, rows, palette, ox = 0, oy = 0) {
+  for (let y = 0; y < rows.length; y++) {
+    const row = rows[y];
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === '.' || !palette[ch]) continue;
+      ctx.fillStyle = palette[ch];
+      ctx.fillRect(ox + x, oy + y, 1, 1);
+    }
+  }
+}
+
+export function buildPixelSprites() {
+  const sprites = {};
+
+  // Keeper (16x18)
+  const keeperPal = {
+    k: '#14101d', // ink outline
+    h: '#4a6b53', // hood mid
+    H: '#6b9470', // hood highlight
+    d: '#2f4538', // hood shadow
+    s: '#f2c9a0', // skin
+    e: '#201a29', // eyes
+    c: '#c97a3d', // scarf / trim
+    C: '#e8a254', // scarf highlight
+    b: '#5c4033', // boots / belt
+    l: '#3b2820', // dark boots
+  };
+  sprites.keeperIdle = makeSprite(16, 18, (ctx) => {
+    drawPixelGrid(ctx, [
+      '......kkkk......',
+      '.....kHHHHk.....',
+      '....kHHhhhHk....',
+      '....kHhssshk....',
+      '....kHseseek....',
+      '....kHssssHk....',
+      '.....kCCCCk.....',
+      '....kcccccck....',
+      '...kdhhhhhhdk...',
+      '...kdhhbbhhdk...',
+      '...kdhhhhhhdk...',
+      '....kddddddk....',
+      '....kddkkddk....',
+      '.....kb..bk.....',
+      '.....kl..lk.....',
+      '.....kk..kk.....',
+    ], keeperPal, 0, 1);
+  });
+
+  sprites.keeperWalk = makeSprite(16, 18, (ctx) => {
+    drawPixelGrid(ctx, [
+      '......kkkk......',
+      '.....kHHHHk.....',
+      '....kHHhhhHk....',
+      '....kHhssshk....',
+      '....kHseseek....',
+      '....kHssssHk....',
+      '.....kCCCCk.....',
+      '....kcccccck....',
+      '...kdhhhhhhdk...',
+      '...kdhhbbhhdk...',
+      '...kdhhhhhhdk...',
+      '....kddddddk....',
+      '....kddkkddk....',
+      '....kb....bk....',
+      '....kl....lk....',
+      '....kk....kk....',
+    ], keeperPal, 0, 1);
+  });
+
+  // Pine Tree (24x28)
+  const treePal = {
+    k: '#13171d',
+    t: '#5a3d28',
+    T: '#785337',
+    d: '#1d4030',
+    m: '#2c5c3e',
+    l: '#46824e',
+    h: '#6ba85a',
+  };
+  sprites.tree = makeSprite(24, 28, (ctx) => {
+    drawPixelGrid(ctx, [
+      '...........kk...........',
+      '..........khhk..........',
+      '.........khllhk.........',
+      '........khlmmllk........',
+      '........kmmmmmmdk.......',
+      '.......khllmmmdk........',
+      '......khlllmmmmdk.......',
+      '.....khlmmmmmmmddk......',
+      '....kmmmmmmdddddk.......',
+      '.....khllmmmmmddk.......',
+      '....khlllmmmmmmmdk......',
+      '...khlmmmmmmmmmdddk.....',
+      '..kmmmmmmdddddddk.......',
+      '....khllmmmmmmmddk......',
+      '...khlllmmmmmmmmmdk.....',
+      '..khlmmmmmmmmmmmdddk....',
+      '.kmmmmdddddddddddddk....',
+      '..kkkkkkkkkTTkkkkkkkk...',
+      '..........kTTk..........',
+      '..........kTtk..........',
+      '..........kTtk..........',
+      '..........kttk..........',
+      '.........kTtttk.........',
+      '.........kkkkkk.........',
+    ], treePal, 0, 2);
+  });
+
+  // Berry Bush (18x16)
+  const bushPal = {
+    k: '#13171d',
+    d: '#244d33',
+    m: '#377043',
+    l: '#569c55',
+    r: '#e63956',
+    R: '#ff8fa3',
+  };
+  sprites.bushFull = makeSprite(18, 16, (ctx) => {
+    drawPixelGrid(ctx, [
+      '.....kkkkkkk......',
+      '...kklllllllkk....',
+      '..klllmllmmlmlk...',
+      '.kllRrlmmmrRmmlk..',
+      '.kmrrlmmmmrrlmdk..',
+      'klmmmmllmmmmllmdk.',
+      'kmmmmlrRlmmlrRlmdk',
+      'kmmmmlrrlmmlrrlmdk',
+      'kdmmdmmmmmmmmmmddk',
+      '.kddmmmmRrmmmmddk.',
+      '.kdddddmmrrdddddk.',
+      '..kddddddddddddk..',
+      '...kkkkkkkkkkkk...',
+    ], bushPal, 0, 2);
+  });
+  sprites.bushEmpty = makeSprite(18, 16, (ctx) => {
+    drawPixelGrid(ctx, [
+      '.....kkkkkkk......',
+      '...kkmmmmmmmkk....',
+      '..kmmmdmmddmdmk...',
+      '.kmmmdmddmmdmmdk..',
+      '.kmddmddddmddmdk..',
+      'kdmddddddddddmdkk.',
+      'kdddddddddddddddk.',
+      '.kdddddddddddddk..',
+      '..kdddddddddddk...',
+      '...kkkkkkkkkkk....',
+    ], bushPal, 0, 4);
+  });
+
+  // Granite Boulder (20x18)
+  const rockPal = {
+    k: '#181822',
+    h: '#c0cbdc',
+    m: '#8b9bb4',
+    d: '#5a6988',
+    s: '#3a4466',
+  };
+  sprites.rock = makeSprite(20, 18, (ctx) => {
+    drawPixelGrid(ctx, [
+      '......kkkkkkk.......',
+      '....kkhhhhhhhkk.....',
+      '...khhhhmmmmmmmk....',
+      '..khhmmmmmmmmddmk...',
+      '.khhmmmmmmddddddmk..',
+      '.khmmmdddddddddssk..',
+      'kmmmmdddddsssssssk..',
+      'kmddddddsssssssssk..',
+      'kddsssssssssssssk...',
+      '.ksssssssssssssk....',
+      '..kkkkkkkkkkkkk.....',
+    ], rockPal, 0, 5);
+  });
+
+  // Campfire base tiers (24x22)
+  const fireBasePal = {
+    k: '#14101d',
+    w: '#6e472b',
+    W: '#96633c',
+    a: '#2c2533',
+    s: '#7e8ba3',
+    S: '#b5c2d6',
+    d: '#4f5a70',
+    g: '#ff922b',
+    G: '#ffd166',
+  };
+  sprites.campfireT1 = makeSprite(24, 22, (ctx) => {
+    drawPixelGrid(ctx, [
+      '........kkkkkk........',
+      '......kksssssskk......',
+      '.....ksSaaaaaaaSdk....',
+      '....ksaaWwwwwWaaSdk...',
+      '...kssawWwwwwWwaassk..',
+      '...kddaaaaaaaaaaaddk..',
+      '....kdddddddddddddk...',
+      '.....kkkkkkkkkkkkk....',
+    ], fireBasePal, 1, 11);
+  });
+  sprites.campfireT2 = makeSprite(24, 22, (ctx) => {
+    drawPixelGrid(ctx, [
+      '......kkkkkkkkkk......',
+      '....kkSSssssssSSkk....',
+      '...kSSssaaaaaaassSk...',
+      '..kSsaWwwwwwwwwwWaSk..',
+      '..kssawwaaaaaaawassk..',
+      '..kddaaaaWwwwWaaaadk..',
+      '...kddssaaaaaaaasdk...',
+      '....kkddddddddddkk....',
+      '......kkkkkkkkkk......',
+    ], fireBasePal, 1, 10);
+  });
+  sprites.campfireT3 = makeSprite(24, 22, (ctx) => {
+    drawPixelGrid(ctx, [
+      '.....kkkkkkkkkkkk.....',
+      '...kkSSGgssssgGSSkk...',
+      '..kSSsGaaaaaaaaGsSSk..',
+      '.kSsaaWwwwwwwwwWaaSSk.',
+      '.kSgaawwwwwwwwwWaagSk.',
+      '.kddaagaaaaaaaaagaddk.',
+      '..kddssGgssssgGssddk..',
+      '...kkddddddddddddkk...',
+      '.....kkkkkkkkkkkk.....',
+    ], fireBasePal, 1, 10);
+  });
+
+  // Standing Torch (12x20)
+  sprites.standingTorch = makeSprite(12, 20, (ctx) => {
+    drawPixelGrid(ctx, [
+      '....kkkk....',
+      '...kssssk...',
+      '...kwwwwk...',
+      '....kwwk....',
+      '....kwwk....',
+      '....kwwk....',
+      '....kwwk....',
+      '....kwwk....',
+      '....kkkk....',
+    ], { k: '#14101d', s: '#5c6b82', w: '#7c5333' }, 0, 9);
+  });
+
+  // Wooden Spikes (20x18)
+  sprites.spikes = makeSprite(20, 18, (ctx) => {
+    drawPixelGrid(ctx, [
+      '....kk......kk....',
+      '...kllk....kllk...',
+      '...klwk....klwk...',
+      '..kllwk....klwdk..',
+      '..klwwk.kk.kwwdk..',
+      '.kllwwkkllkkwwddk.',
+      '.klwwwklwwlkwwddk.',
+      '.kwwwwklwwlkwwwdk.',
+      'kkbbbbkwwwwkbbbdkk',
+      'kddddddwwwwdddddk.',
+      '.kkkkkkkkkkkkkkkk.',
+    ], { k: '#14101d', l: '#e2b679', w: '#b07b48', d: '#6e472b', b: '#4a3121' }, 1, 5);
+  });
+
+  // Shadow Wolf (22x16) & Ash Alpha (24x18)
+  const wolfPal = {
+    k: '#090810',
+    d: '#1b182b',
+    m: '#2c2845',
+    h: '#443f66',
+    e: '#ff3b4e',
+    E: '#ffd166',
+  };
+  sprites.wolfA = makeSprite(22, 16, (ctx) => {
+    drawPixelGrid(ctx, [
+      '...........kk..kk....',
+      '..........kmmkkmmk...',
+      '....kkkkkkmmmmmmmk...',
+      '..kkmmmmmmmmmmmmmhk..',
+      '.kddmmmmmmmmmmmeEmk..',
+      'kddmmmmmmmmmmmmmmmk..',
+      'kdmmmmmmmmmmdddddk...',
+      '.kkdmmddddmmkkkkk....',
+      '..kdkdk..kdkdk.......',
+      '.kdk.dk..kdk.dk......',
+      '.kk..kk..kk..kk......',
+    ], wolfPal, 0, 3);
+  });
+  sprites.wolfB = makeSprite(22, 16, (ctx) => {
+    drawPixelGrid(ctx, [
+      '...........kk..kk....',
+      '..........kmmkkmmk...',
+      '....kkkkkkmmmmmmmk...',
+      '..kkmmmmmmmmmmmmmhk..',
+      '.kddmmmmmmmmmmmeEmk..',
+      'kddmmmmmmmmmmmmmmmk..',
+      'kdmmmmmmmmmmdddddk...',
+      '.kkdmmddddmmkkkkk....',
+      '...kdkdk.kdkdk.......',
+      '..kdk..dk..kdk.......',
+      '..kk...kk...kk.......',
+    ], wolfPal, 0, 3);
+  });
+
+  const alphaPal = {
+    k: '#090810',
+    d: '#242038',
+    m: '#3d375c',
+    h: '#c8c4dc',
+    e: '#38d9ff',
+    E: '#e7f9ff',
+  };
+  sprites.alphaWolf = makeSprite(24, 18, (ctx) => {
+    drawPixelGrid(ctx, [
+      '............kk..kk.....',
+      '.....kh..khkmmkkmmk....',
+      '...kkhmkhmkmmmmmmmk....',
+      '..kddmmmmmmmmmmmmmhk...',
+      '.kddmmmmmmmmmmmmmmeEk..',
+      'kddmmmmmmmmmmmmmmmmmk..',
+      'kddmmmmmmmmmmmmddddk...',
+      '.kkdmmmddddmmmkkkkk....',
+      '..kdkdk...kdkdk........',
+      '.kdk.dk...kdk.dk.......',
+      '.kk..kk...kk..kk.......',
+    ], alphaPal, 0, 4);
+  });
+
+  // Small item icons (12x12) for pickups & HUD
+  sprites.iconWood = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '............',
+      '...kkkkkk...',
+      '..kWWWWWWk..',
+      '.kWwwwwwWck.',
+      '.kwwwwwwcck.',
+      '..kkkkkkkk..',
+      '..kWWWWWWk..',
+      '.kWwwwwwWck.',
+      '.kwwwwwwcck.',
+      '..kkkkkkkk..',
+    ], { k: '#14101d', W: '#c68b59', w: '#8c5834', c: '#e6be8a' }, 0, 1);
+  });
+  sprites.iconBerry = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '.....kkk....',
+      '....kgggk...',
+      '...kkkkkk...',
+      '..kRRrrRRk..',
+      '.kRrrrrrrrk.',
+      '.krrrrrrrrk.',
+      '..krrrrddk..',
+      '...kddddk...',
+      '....kkkk....',
+    ], { k: '#14101d', g: '#52b788', R: '#ff8fa3', r: '#e63956', d: '#9e1932' }, 0, 1);
+  });
+  sprites.iconStone = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '............',
+      '....kkkk....',
+      '..kkHHHHkk..',
+      '.kHHmmmmddk.',
+      '.kHmmmmmddk.',
+      '.kmddddddsk.',
+      '..kssssssk..',
+      '...kkkkkk...',
+    ], { k: '#14101d', H: '#d8e2ef', m: '#9ba9be', d: '#66758c', s: '#434d61' }, 0, 2);
+  });
+  sprites.iconTorch = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '.....kk.....',
+      '....kYYk....',
+      '...kYOOYk...',
+      '....kOOk....',
+      '....kssk....',
+      '....kwwk....',
+      '....kwwk....',
+      '....kwwk....',
+      '....kwwk....',
+      '.....kk.....',
+    ], { k: '#14101d', Y: '#fff3bf', O: '#ff922b', s: '#7d8ca3', w: '#8c5834' }, 0, 1);
+  });
+  sprites.iconAxe = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '......kkkk..',
+      '.....kHHmmk.',
+      '....kHHmmmk.',
+      '....kmmwwdk.',
+      '.....kkwwk..',
+      '......kwwk..',
+      '.....kwwk...',
+      '....kwwk....',
+      '...kwwk.....',
+      '...kkk......',
+    ], { k: '#14101d', H: '#dee7f2', m: '#8b9bb4', w: '#9c663b', d: '#664023' }, 0, 1);
+  });
+  sprites.iconSpikes = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '..kk....kk..',
+      '.kllk..kllk.',
+      '.klwk..klwk.',
+      'kllwk..klwdk',
+      'klwwk.kkwwdk',
+      'kwwbkkllkwdk',
+      'kbbwklwwkbdk',
+      'kddwklwwkddk',
+      '.kkkkkkkkkk.',
+    ], { k: '#14101d', l: '#e6be8a', w: '#b07b48', d: '#6e472b', b: '#4a3121' }, 0, 2);
+  });
+
+  return sprites;
+}
+
+export function createRenderer(canvas) {
+  const ctx = canvas.getContext('2d');
+  const lightCanvas = document.createElement('canvas');
+  const lightCtx = lightCanvas.getContext('2d');
+  return {
+    canvas,
+    ctx,
+    lightCanvas,
+    lightCtx,
+    sprites: buildPixelSprites(),
+    uiHits: {
+      craftCards: [],
+      hotbarSlots: [],
+      playBtn: null,
+      restartBtn: null,
+    },
+  };
+}
+
+function drawFlameSprite(ctx, x, y, scale, now, power = 1) {
+  const f = Math.sin(now * 0.015) * 1.4;
+  const h = (10 + Math.cos(now * 0.021) * 2.5) * scale * power;
+  const w = 6 * scale * power;
+
+  ctx.fillStyle = '#ff6b2c';
+  ctx.fillRect(Math.round(x - w), Math.round(y - h * 0.45), Math.round(w * 2), Math.round(h * 0.55));
+  ctx.fillRect(Math.round(x - w * 0.65 + f * 0.5), Math.round(y - h * 0.85), Math.round(w * 1.3), Math.round(h * 0.5));
+
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(Math.round(x - w * 0.55), Math.round(y - h * 0.38), Math.round(w * 1.1), Math.round(h * 0.42));
+  ctx.fillRect(Math.round(x - w * 0.3 + f * 0.7), Math.round(y - h * 0.72), Math.round(w * 0.6), Math.round(h * 0.35));
+
+  ctx.fillStyle = '#fff9db';
+  ctx.fillRect(Math.round(x - w * 0.22), Math.round(y - h * 0.25), Math.round(w * 0.44), Math.round(h * 0.25));
+}
+
+export function renderWorldScene(renderer, state, now) {
+  const { ctx, sprites } = renderer;
+  const { world, player, enemyManager, camera, input } = state;
+  const ts = world.tileSize;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.scale(WORLD_SCALE, WORLD_SCALE);
+  const shakeX = player.shakePower > 0.2 ? (Math.sin(now * 0.09) * player.shakePower) : 0;
+  const shakeY = player.shakePower > 0.2 ? (Math.cos(now * 0.11) * player.shakePower) : 0;
+  ctx.translate(-Math.round(camera.x + shakeX), -Math.round(camera.y + shakeY));
+
+  const startTx = Math.max(0, Math.floor(camera.x / ts) - 1);
+  const endTx = Math.min(world.cols - 1, Math.ceil((camera.x + camera.viewW) / ts) + 1);
+  const startTy = Math.max(0, Math.floor(camera.y / ts) - 1);
+  const endTy = Math.min(world.rows - 1, Math.ceil((camera.y + camera.viewH) / ts) + 1);
+
+  for (let ty = startTy; ty <= endTy; ty++) {
+    for (let tx = startTx; tx <= endTx; tx++) {
+      const idx = ty * world.cols + tx;
+      const tile = world.tiles[idx];
+      const decor = world.tileDecor[idx];
+      const px = tx * ts;
+      const py = ty * ts;
+
+      if (tile === 0) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#4a7645' : '#467041';
+      else if (tile === 1) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#365a3b' : '#335538';
+      else if (tile === 2) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#70553e' : '#6c523b';
+      else if (tile === 3) ctx.fillStyle = '#5c665f';
+      else ctx.fillStyle = ((tx + ty + Math.floor(now / 600)) % 2 === 0) ? '#2b5876' : '#316282';
+
+      ctx.fillRect(px, py, ts, ts);
+
+      if (tile === 0 && decor < 4) {
+        ctx.fillStyle = decor === 0 ? '#ffd166' : '#6ea84f';
+        ctx.fillRect(px + 5 + (decor * 4), py + 7, 2, 2);
+        ctx.fillRect(px + 14, py + 16, 2, 1);
+      } else if (tile === 1 && decor < 3) {
+        ctx.fillStyle = '#29442e';
+        ctx.fillRect(px + 6 + decor * 4, py + 14, 3, 2);
+      } else if (tile === 2 && decor < 4) {
+        ctx.fillStyle = '#856950';
+        ctx.fillRect(px + 5 + decor * 3, py + 11, 3, 2);
+      } else if (tile === 4 && decor < 5) {
+        ctx.fillStyle = '#6ec2de';
+        const waveOff = Math.floor(Math.sin(now * 0.004 + tx) * 2);
+        ctx.fillRect(px + 6 + waveOff, py + 10, 6, 1);
+      }
+    }
+  }
+
+  // Soft dashed safe-perimeter guide around the campfire at dusk & night
+  if (world.campfire.fuel > 0 && world.darkness > 0.12) {
+    ctx.save();
+    ctx.strokeStyle = world.campfire.fuel < 22 ? 'rgba(255, 95, 70, 0.45)' : 'rgba(255, 195, 92, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(world.campfire.x, world.campfire.y, world.campfire.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Placement ghost preview when wooden spikes or standing torch is active
+  const activeSlot = HOTBAR_SLOTS[player.activeSlot];
+  if (state.mode === 'playing' && activeSlot && activeSlot.id === 'spikes' && player.inventory.spikes > 0) {
+    const htx = Math.floor(input.mouseWorldX / ts);
+    const hty = Math.floor(input.mouseWorldY / ts);
+    const check = validatePlacement(world, player, 'wooden_spikes', htx, hty);
+    ctx.fillStyle = check.ok ? 'rgba(130, 235, 145, 0.35)' : 'rgba(255, 90, 90, 0.35)';
+    ctx.fillRect(htx * ts, hty * ts, ts, ts);
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(sprites.spikes, htx * ts + 2, hty * ts + 3);
+    ctx.globalAlpha = 1;
+  }
+
+  // Depth-sorted world drawables
+  const drawables = [];
+
+  for (const node of world.resources) {
+    if (node.depleted) continue;
+    drawables.push({
+      y: node.y,
+      draw: () => {
+        const jx = node.shake > 0 ? Math.sin(now * 0.14) * 2 : 0;
+        ctx.fillStyle = 'rgba(12, 14, 22, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(node.x, node.y + 7, 10, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (node.kind === 'tree') {
+          ctx.drawImage(sprites.tree, Math.round(node.x - 12 + jx), Math.round(node.y - 21));
+        } else if (node.kind === 'bush') {
+          ctx.drawImage(sprites.bushFull, Math.round(node.x - 9 + jx), Math.round(node.y - 9));
+        } else {
+          ctx.drawImage(sprites.rock, Math.round(node.x - 10 + jx), Math.round(node.y - 10));
+        }
+        if (node.hp < node.maxHp) {
+          ctx.fillStyle = '#14101d';
+          ctx.fillRect(node.x - 9, node.y - 17, 18, 3);
+          ctx.fillStyle = '#ffd166';
+          ctx.fillRect(node.x - 8, node.y - 16, Math.round(16 * (node.hp / node.maxHp)), 1);
+        }
+      },
+    });
+  }
+
+  for (const s of world.structures) {
+    drawables.push({
+      y: s.y,
+      draw: () => {
+        ctx.fillStyle = 'rgba(12, 14, 22, 0.3)';
+        ctx.fillRect(Math.round(s.x - 7), Math.round(s.y + 4), 14, 3);
+        if (s.kind === 'wooden_spikes') {
+          ctx.drawImage(sprites.spikes, Math.round(s.x - 10), Math.round(s.y - 10));
+          if (s.hp < s.maxHp) {
+            ctx.fillStyle = '#14101d';
+            ctx.fillRect(s.x - 8, s.y - 14, 16, 3);
+            ctx.fillStyle = '#e8a254';
+            ctx.fillRect(s.x - 7, s.y - 13, Math.round(14 * (s.hp / s.maxHp)), 1);
+          }
+        } else {
+          ctx.drawImage(sprites.standingTorch, Math.round(s.x - 6), Math.round(s.y - 14));
+          drawFlameSprite(ctx, s.x, s.y - 8, 0.62, now + s.id * 97, 0.9);
+        }
+      },
+    });
+  }
+
+  for (const p of world.pickups) {
+    drawables.push({
+      y: p.y,
+      draw: () => {
+        const bob = Math.sin(now * 0.006 + p.id) * 1.5;
+        ctx.fillStyle = 'rgba(12, 14, 22, 0.3)';
+        ctx.fillRect(Math.round(p.x - 4), Math.round(p.y + 4), 8, 2);
+        const icon = p.kind === 'wood' ? sprites.iconWood : p.kind === 'berries' ? sprites.iconBerry : sprites.iconStone;
+        ctx.drawImage(icon, Math.round(p.x - 6), Math.round(p.y - 7 + bob));
+      },
+    });
+  }
+
+  // Campfire
+  drawables.push({
+    y: world.campfire.y,
+    draw: () => {
+      const fire = world.campfire;
+      const base = fire.tier >= 3 ? sprites.campfireT3 : fire.tier === 2 ? sprites.campfireT2 : sprites.campfireT1;
+      ctx.fillStyle = 'rgba(12, 10, 18, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(fire.x, fire.y + 5, 13, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(base, Math.round(fire.x - 12), Math.round(fire.y - 11));
+      if (fire.fuel > 0) {
+        const power = 0.65 + 0.55 * (fire.fuel / fire.maxFuel) + (fire.tier - 1) * 0.22;
+        drawFlameSprite(ctx, fire.x, fire.y - 1, 1.0, now, power);
+      }
+    },
+  });
+
+  // Player
+  drawables.push({
+    y: player.y,
+    draw: () => {
+      const bob = player.walkPhase > 0 ? Math.sin(player.walkPhase) * 1.4 : 0;
+      const spr = player.walkPhase > 0 && Math.floor(player.walkPhase / 3) % 2 === 1 ? sprites.keeperWalk : sprites.keeperIdle;
+      ctx.fillStyle = 'rgba(12, 14, 22, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(player.x, player.y + 7, 7, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(Math.round(player.x), Math.round(player.y - 9 + bob));
+      if (player.facingX < 0) ctx.scale(-1, 1);
+      if (player.hitFlash > 0 && Math.floor(now / 60) % 2 === 0) {
+        ctx.globalAlpha = 0.55;
+      }
+      ctx.drawImage(spr, -8, -8);
+      ctx.restore();
+
+      // Held item indicator in hand
+      const slotId = activeSlot ? activeSlot.id : 'axe';
+      if (slotId === 'torch' && player.inventory.torch > 0) {
+        const tx = player.x + Math.cos(player.aimAngle) * 10;
+        const ty = player.y - 4 + Math.sin(player.aimAngle) * 8;
+        ctx.drawImage(sprites.iconTorch, Math.round(tx - 6), Math.round(ty - 6));
+      } else if (slotId === 'axe') {
+        const ax = player.x + Math.cos(player.aimAngle) * 9;
+        const ay = player.y - 3 + Math.sin(player.aimAngle) * 7;
+        ctx.drawImage(sprites.iconAxe, Math.round(ax - 6), Math.round(ay - 6));
+      }
+
+      // Axe slash arc
+      if (player.swingTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(235, 244, 255, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y - 3, 20, player.swingAngle - 0.8, player.swingAngle + 0.8);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Fiery torch sweep arc
+      if (player.torchSwingTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 130, 35, 0.9)';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y - 3, 32, player.torchSwingAngle - 1.0, player.torchSwingAngle + 1.0);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 232, 128, 0.95)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y - 3, 30, player.torchSwingAngle - 0.9, player.torchSwingAngle + 0.9);
+        ctx.stroke();
+        ctx.restore();
+      }
+    },
+  });
+
+  // Wolves
+  for (const wolf of enemyManager.wolves) {
+    drawables.push({
+      y: wolf.y,
+      draw: () => {
+        ctx.fillStyle = 'rgba(8, 8, 16, 0.4)';
+        ctx.beginPath();
+        ctx.ellipse(wolf.x, wolf.y + 6, 9, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const spr = wolf.kind === 'ash_alpha'
+          ? sprites.alphaWolf
+          : (Math.floor(wolf.animPhase) % 2 === 0 ? sprites.wolfA : sprites.wolfB);
+
+        ctx.save();
+        ctx.translate(Math.round(wolf.x), Math.round(wolf.y - 2));
+        if (wolf.facingX < 0) ctx.scale(-1, 1);
+        if (wolf.hitFlash > 0) ctx.globalAlpha = 0.65;
+        ctx.drawImage(spr, -Math.round(spr.width / 2), -Math.round(spr.height / 2));
+        ctx.restore();
+
+        if (wolf.hp < wolf.maxHp) {
+          ctx.fillStyle = '#14101d';
+          ctx.fillRect(wolf.x - 9, wolf.y - 13, 18, 3);
+          ctx.fillStyle = wolf.burningTimer > 0 ? '#ff922b' : '#ff4d6d';
+          ctx.fillRect(wolf.x - 8, wolf.y - 12, Math.round(16 * (wolf.hp / wolf.maxHp)), 1);
+        }
+      },
+    });
+  }
+
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) d.draw();
+
+  // Unlit world particles
+  for (const pt of world.particles) {
+    if (pt.lit) continue;
+    ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+export function renderLightingPass(renderer, state, now) {
+  const { ctx, lightCanvas, lightCtx } = renderer;
+  const { world, player, enemyManager, camera } = state;
+  const w = renderer.canvas.width;
+  const h = renderer.canvas.height;
+
+  if (lightCanvas.width !== w || lightCanvas.height !== h) {
+    lightCanvas.width = w;
+    lightCanvas.height = h;
+  }
+
+  // Ambient day/dusk/night tint
+  lightCtx.globalCompositeOperation = 'source-over';
+  lightCtx.clearRect(0, 0, w, h);
+
+  let ambientColor = 'rgba(255, 224, 150, 0.04)';
+  if (world.phase === 'dusk') {
+    ambientColor = `rgba(42, 24, 58, ${world.darkness.toFixed(3)})`;
+  } else if (world.phase === 'night') {
+    ambientColor = `rgba(9, 14, 34, ${world.darkness.toFixed(3)})`;
+  } else if (world.phase === 'dawn') {
+    ambientColor = `rgba(44, 28, 52, ${world.darkness.toFixed(3)})`;
+  }
+  lightCtx.fillStyle = ambientColor;
+  lightCtx.fillRect(0, 0, w, h);
+
+  // Carve warm firelight pools out of darkness
+  const lights = getLightSources(world, player);
+  if (world.darkness > 0.08) {
+    lightCtx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < lights.length; i++) {
+      const l = lights[i];
+      const sx = (l.x - camera.x) * WORLD_SCALE;
+      const sy = (l.y - camera.y) * WORLD_SCALE;
+      const flicker = 1 + Math.sin(now * 0.011 + i * 2.1) * 0.035;
+      const sr = l.radius * WORLD_SCALE * flicker;
+      const grad = lightCtx.createRadialGradient(sx, sy, sr * 0.18, sx, sy, sr);
+      grad.addColorStop(0, `rgba(0, 0, 0, ${l.strength})`);
+      grad.addColorStop(0.55, `rgba(0, 0, 0, ${l.strength * 0.72})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      lightCtx.fillStyle = grad;
+      lightCtx.beginPath();
+      lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+      lightCtx.fill();
+    }
+  }
+  ctx.drawImage(lightCanvas, 0, 0);
+
+  // Additive warm ember glow around fires
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < lights.length; i++) {
+    const l = lights[i];
+    if (l.strength < 0.6) continue;
+    const sx = (l.x - camera.x) * WORLD_SCALE;
+    const sy = (l.y - camera.y) * WORLD_SCALE;
+    const sr = l.radius * WORLD_SCALE * 0.72;
+    const glow = ctx.createRadialGradient(sx, sy, 4, sx, sy, sr);
+    glow.addColorStop(0, 'rgba(255, 148, 45, 0.24)');
+    glow.addColorStop(0.5, 'rgba(255, 100, 28, 0.09)');
+    glow.addColorStop(1, 'rgba(255, 80, 20, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Render glowing wolf eyes, lit flame particles, and floating popups above darkness!
+  ctx.save();
+  ctx.scale(WORLD_SCALE, WORLD_SCALE);
+  ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
+
+  if (world.darkness > 0.25) {
+    for (const wolf of enemyManager.wolves) {
+      if (wolf.hp <= 0) continue;
+      const eyeColor = wolf.kind === 'ash_alpha' ? '#5ae2ff' : wolf.state === 'flee' ? '#ffd166' : '#ff3b4e';
+      ctx.fillStyle = eyeColor;
+      const ex = wolf.x + wolf.facingX * 6;
+      const ey = wolf.y - 3;
+      ctx.fillRect(Math.round(ex - 1), Math.round(ey), 2, 2);
+      ctx.fillRect(Math.round(ex + wolf.facingX * 2), Math.round(ey), 2, 2);
+    }
+  }
+
+  for (const pt of world.particles) {
+    if (!pt.lit) continue;
+    ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.font = 'bold 7px monospace';
+  ctx.textAlign = 'center';
+  for (const pop of world.popups) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, pop.life / pop.maxLife));
+    ctx.fillStyle = '#0c0a14';
+    ctx.fillText(pop.text, Math.round(pop.x) + 1, Math.round(pop.y) + 1);
+    ctx.fillStyle = pop.color;
+    ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawPanel(ctx, x, y, w, h, borderColor = '#5a4e6e') {
+  ctx.fillStyle = 'rgba(18, 16, 26, 0.88)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#0b0912';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x, y, w, h);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+}
+
+function drawMeterBar(ctx, x, y, w, h, label, value, maxValue, fillColor, warnPulse = false) {
+  ctx.fillStyle = '#e9e2d0';
+  ctx.font = 'bold 13px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, x, y + 13);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#f8f9fa';
+  ctx.fillText(`${Math.ceil(value)}/${maxValue}`, x + w, y + 13);
+
+  const bx = x;
+  const by = y + 18;
+  const bh = h - 18;
+  ctx.fillStyle = '#0e0c16';
+  ctx.fillRect(bx, by, w, bh);
+  const pct = Math.max(0, Math.min(1, value / maxValue));
+  ctx.fillStyle = warnPulse ? '#ff4d4d' : fillColor;
+  ctx.fillRect(bx + 2, by + 2, Math.round((w - 4) * pct), bh - 4);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(bx + 2, by + 2, Math.round((w - 4) * pct), 3);
+}
+
+export function renderPixelHud(renderer, state, now) {
+  const { ctx, sprites, uiHits } = renderer;
+  const { world, player } = state;
+  const cw = renderer.canvas.width;
+  const ch = renderer.canvas.height;
+
+  uiHits.craftCards = [];
+  uiHits.hotbarSlots = [];
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  // 1. Top-Left Survival Meters (HP, Hunger, Fire Fuel)
+  drawPanel(ctx, 16, 16, 250, 134);
+  const fireWarn = world.campfire.fuel < 22 && Math.floor(now / 260) % 2 === 0;
+  drawMeterBar(ctx, 30, 26, 222, 32, 'HP', player.hp, player.maxHp, '#e04f5f');
+  drawMeterBar(ctx, 30, 64, 222, 32, 'HUNGER', player.hunger, player.maxHunger, '#e69f3a');
+  drawMeterBar(
+    ctx,
+    30,
+    102,
+    222,
+    32,
+    `FIRE T${world.campfire.tier}`,
+    world.campfire.fuel,
+    world.campfire.maxFuel,
+    '#ff7b29',
+    fireWarn,
+  );
+
+  // 2. Top-Right Day/Night Dial & Combat Stats
+  drawPanel(ctx, cw - 252, 16, 236, 92);
+  const phaseMap = {
+    day: { text: 'DAYLIGHT', color: '#ffd166' },
+    dusk: { text: 'DUSK FALLS', color: '#ff924c' },
+    night: { text: 'NIGHT HUNT', color: '#8bb8ff' },
+    dawn: { text: 'DAWN BREAKS', color: '#ffb5a7' },
+  };
+  const ph = phaseMap[world.phase] ?? phaseMap.day;
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillStyle = ph.color;
+  ctx.fillText(`DAY ${world.day} · ${ph.text}`, cw - 236, 42);
+
+  // Progress bar of day/night clock
+  ctx.fillStyle = '#0d0b14';
+  ctx.fillRect(cw - 236, 52, 204, 10);
+  ctx.fillStyle = '#e09f3e';
+  ctx.fillRect(cw - 234, 54, 100, 6);
+  ctx.fillStyle = '#3a5a99';
+  ctx.fillRect(cw - 134, 54, 100, 6);
+  const markerX = cw - 234 + Math.round(world.timeOfDay * 200);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(markerX - 2, 50, 4, 14);
+
+  ctx.font = 'bold 13px monospace';
+  ctx.fillStyle = '#d4d0e0';
+  ctx.fillText(`REPELLED: ${world.stats.wolvesRepelled}`, cw - 236, 86);
+  ctx.textAlign = 'right';
+  ctx.fillText(`BUILT: ${world.stats.structuresBuilt}`, cw - 30, 86);
+
+  // 3. Left Craft / Build Panel (always visible & clickable)
+  const craftX = 16;
+  const craftY = 166;
+  const cardW = 228;
+  const cardH = 44;
+  drawPanel(ctx, craftX, craftY, cardW + 16, CRAFT_RECIPES.length * (cardH + 6) + 34);
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('CRAFT & CAMP [KEY/CLICK]', craftX + 12, craftY + 22);
+
+  for (let i = 0; i < CRAFT_RECIPES.length; i++) {
+    const r = CRAFT_RECIPES[i];
+    const rx = craftX + 8;
+    const ry = craftY + 32 + i * (cardH + 6);
+    const check = canCraftRecipe(world, player, r.id);
+    let costLabel = r.shortCost;
+    if (r.id === 'upgrade_fire') {
+      const up = getCampfireUpgradeCost(world.campfire.tier);
+      costLabel = up ? up.label : 'MAX TIER';
+    }
+
+    ctx.fillStyle = check.ok ? 'rgba(65, 92, 68, 0.72)' : 'rgba(32, 28, 44, 0.85)';
+    ctx.fillRect(rx, ry, cardW, cardH);
+    ctx.strokeStyle = check.ok ? '#8ce99a' : '#4a4158';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx, ry, cardW, cardH);
+
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = check.ok ? '#fff3bf' : '#8d869e';
+    ctx.fillText(`[${r.key}] ${r.label}`, rx + 8, ry + 18);
+
+    ctx.font = '12px monospace';
+    ctx.fillStyle = check.ok ? '#b2f2bb' : '#736c84';
+    ctx.fillText(`${costLabel} -> ${r.resultLabel}`, rx + 8, ry + 35);
+
+    uiHits.craftCards.push({ id: r.id, x: rx, y: ry, w: cardW, h: cardH });
+  }
+
+  // 4. Bottom-Center 6-Slot Inventory Hotbar
+  const slotSize = 58;
+  const gap = 8;
+  const totalW = HOTBAR_SLOTS.length * slotSize + (HOTBAR_SLOTS.length - 1) * gap;
+  const barX = Math.round((cw - totalW) / 2);
+  const barY = ch - 96;
+  drawPanel(ctx, barX - 10, barY - 10, totalW + 20, slotSize + 40);
+
+  const iconMap = {
+    axe: sprites.iconAxe,
+    torch: sprites.iconTorch,
+    wood: sprites.iconWood,
+    berries: sprites.iconBerry,
+    stone: sprites.iconStone,
+    spikes: sprites.iconSpikes,
+  };
+
+  for (let i = 0; i < HOTBAR_SLOTS.length; i++) {
+    const slot = HOTBAR_SLOTS[i];
+    const sx = barX + i * (slotSize + gap);
+    const sy = barY;
+    const isActive = player.activeSlot === i;
+
+    ctx.fillStyle = isActive ? '#3a334d' : '#1f1c2c';
+    ctx.fillRect(sx, sy, slotSize, slotSize);
+    ctx.strokeStyle = isActive ? '#ffd166' : '#534a66';
+    ctx.lineWidth = isActive ? 3 : 2;
+    ctx.strokeRect(sx, sy, slotSize, slotSize);
+
+    const icon = iconMap[slot.id];
+    if (icon) {
+      ctx.drawImage(icon, sx + 11, sy + 7, 36, 36);
+    }
+
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#c5bfd4';
+    ctx.fillText(slot.key, sx + 4, sy + 13);
+
+    const count = slot.infinite ? 'INF' : String(player.inventory[slot.id] ?? 0);
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = slot.infinite || Number(count) > 0 ? '#ffffff' : '#6c657d';
+    ctx.fillText(count, sx + slotSize - 4, sy + slotSize - 5);
+
+    uiHits.hotbarSlots.push({ index: i, x: sx, y: sy, w: slotSize, h: slotSize });
+  }
+
+  ctx.textAlign = 'center';
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#d4cedf';
+  ctx.fillText(
+    'WASD Move · LMB Gather/Attack/Place · E Eat Berry · F Stoke Fire · SPACE Torch Sweep · V Plant Torch · M Mute',
+    cw / 2,
+    barY + slotSize + 20,
+  );
+
+  ctx.restore();
+}
+
+export function renderOverlay(renderer, state) {
+  const { ctx, uiHits } = renderer;
+  const cw = renderer.canvas.width;
+  const ch = renderer.canvas.height;
+  uiHits.playBtn = null;
+  uiHits.restartBtn = null;
+
+  if (state.mode === 'playing' && !state.paused) return;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 11, 20, 0.64)';
+  ctx.fillRect(0, 0, cw, ch);
+
+  const boxW = 500;
+  const boxH = 300;
+  const bx = Math.round((cw - boxW) / 2);
+  const by = Math.round((ch - boxH) / 2);
+  drawPanel(ctx, bx, by, boxW, boxH, '#ff922b');
+
+  ctx.textAlign = 'center';
+  if (state.mode === 'title') {
+    ctx.font = 'bold 42px monospace';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText('EMBERKEEP', cw / 2, by + 68);
+
+    ctx.font = 'bold 15px monospace';
+    ctx.fillStyle = '#e2dcd0';
+    ctx.fillText('KEEPER OF THE LAST CAMPFIRE', cw / 2, by + 98);
+
+    ctx.font = '14px monospace';
+    ctx.fillStyle = '#b9b2c9';
+    ctx.fillText('Gather wood, berries & stone by day.', cw / 2, by + 138);
+    ctx.fillText('Craft torches & spikes. Drive back Shadow Wolves by night.', cw / 2, by + 160);
+    ctx.fillText('If the last campfire dies, all is lost.', cw / 2, by + 182);
+
+    const btnW = 200;
+    const btnH = 50;
+    const btnX = Math.round((cw - btnW) / 2);
+    const btnY = by + 216;
+    ctx.fillStyle = '#d96b27';
+    ctx.fillRect(btnX, btnY, btnW, btnH);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(btnX, btnY, btnW, btnH);
+    ctx.font = 'bold 20px monospace';
+    ctx.fillStyle = '#fff9db';
+    ctx.fillText('START SURVIVAL', cw / 2, btnY + 32);
+    uiHits.playBtn = { x: btnX, y: btnY, w: btnW, h: btnH };
+  } else if (state.mode === 'gameover') {
+    const reasonText = state.world.gameOverReason === 'fire_out'
+      ? 'THE LAST CAMPFIRE WENT OUT'
+      : state.world.gameOverReason === 'starved'
+        ? 'STARVED IN THE WILDERNESS'
+        : 'CLAIMED BY SHADOW WOLVES';
+    ctx.font = 'bold 34px monospace';
+    ctx.fillStyle = '#ff6b6b';
+    ctx.fillText('NIGHT PREVAILED', cw / 2, by + 64);
+
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(reasonText, cw / 2, by + 98);
+
+    ctx.font = '15px monospace';
+    ctx.fillStyle = '#e2dcd0';
+    ctx.fillText(`Days Reached: ${state.world.day}`, cw / 2, by + 142);
+    ctx.fillText(`Wolves Repelled: ${state.world.stats.wolvesRepelled}   ·   Structures Built: ${state.world.stats.structuresBuilt}`, cw / 2, by + 170);
+
+    const btnW = 220;
+    const btnH = 48;
+    const btnX = Math.round((cw - btnW) / 2);
+    const btnY = by + 212;
+    ctx.fillStyle = '#c94a4a';
+    ctx.fillRect(btnX, btnY, btnW, btnH);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(btnX, btnY, btnW, btnH);
+    ctx.font = 'bold 18px monospace';
+    ctx.fillStyle = '#fff9db';
+    ctx.fillText('PLAY AGAIN [R]', cw / 2, btnY + 31);
+    uiHits.restartBtn = { x: btnX, y: btnY, w: btnW, h: btnH };
+  } else if (state.paused) {
+    ctx.font = 'bold 36px monospace';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText('PAUSED', cw / 2, by + 135);
+    ctx.font = '16px monospace';
+    ctx.fillStyle = '#e2dcd0';
+    ctx.fillText('Press [P] to resume · [R] to restart', cw / 2, by + 178);
+  }
+
+  ctx.restore();
+}
+
+export function renderFrame(renderer, state, now) {
+  renderWorldScene(renderer, state, now);
+  renderLightingPass(renderer, state, now);
+  if (state.mode === 'playing') {
+    renderPixelHud(renderer, state, now);
+  }
+  renderOverlay(renderer, state);
+}
