@@ -14,60 +14,36 @@ import { createRenderer, renderFrame } from './render.js';
 const WORLD_SCALE = 2;
 
 export function createGameState(seed = 4219, mode = 'title') {
-  const world = createWorld(seed);
-  const player = createPlayer(world);
-  const enemyManager = createEnemyManager();
+  const world = createWorld(seed); const player = createPlayer(world);
   return {
-    mode, // 'title' | 'playing' | 'gameover' | 'victory'
-    paused: false,
-    world,
-    player,
-    enemyManager,
-    ui: {
-      craftTab: 'camp', // 'camp' | 'gear' | 'build'
-      craftOpen: true,
-      merchantOpen: false,
-    },
-    camera: {
-      x: player.x - 320,
-      y: player.y - 180,
-      viewW: 640,
-      viewH: 360,
-      zoom: WORLD_SCALE,
-    },
-    input: {
-      keys: new Set(),
-      mouseScreenX: 640,
-      mouseScreenY: 360,
-      mouseWorldX: player.x + 24,
-      mouseWorldY: player.y,
-    },
+    mode, paused: false, world, player, enemyManager: createEnemyManager(),
+    ui: { craftTab: 'camp', craftOpen: true, merchantOpen: false },
+    camera: { x: player.x - 320, y: player.y - 180, viewW: 640, viewH: 360, zoom: WORLD_SCALE },
+    input: { keys: new Set(), mouseScreenX: 640, mouseScreenY: 360, mouseWorldX: player.x + 24, mouseWorldY: player.y },
   };
 }
 
 function updateCamera(state, canvas, dt) {
-  const { player, camera, world, input } = state;
+  const { player, camera, world, input, ui } = state;
   const scale = camera.zoom || WORLD_SCALE;
-  camera.viewW = canvas.width / scale;
-  camera.viewH = canvas.height / scale;
+  camera.viewW = canvas.width / scale; camera.viewH = canvas.height / scale;
 
   const hasTower = world.structures.some((s) => s.kind === 'watchtower' && s.hp > 0);
-  const lookScale = hasTower ? 1.2 : 1.0;
-  const maxX = Math.round(44 * lookScale);
-  const maxY = Math.round(32 * lookScale);
-  const lookOffsetX = Math.max(-maxX, Math.min(maxX, (input.mouseScreenX - canvas.width / 2) * 0.10 * lookScale));
-  const lookOffsetY = Math.max(-maxY, Math.min(maxY, (input.mouseScreenY - canvas.height / 2) * 0.10 * lookScale));
-  const targetX = player.x + lookOffsetX - camera.viewW / 2;
-  const targetY = player.y + lookOffsetY - camera.viewH / 2;
+  const ls = hasTower ? 1.2 : 1;
+  const maxX = Math.round(44 * ls); const maxY = Math.round(32 * ls);
+  const lx = Math.max(-maxX, Math.min(maxX, (input.mouseScreenX - canvas.width / 2) * 0.10 * ls));
+  const ly = Math.max(-maxY, Math.min(maxY, (input.mouseScreenY - canvas.height / 2) * 0.10 * ls));
+  let fx = player.x + lx; let fy = player.y + ly;
+  if (ui?.merchantOpen && world.merchant?.present) {
+    fx += (world.merchant.x - player.x) * 0.35 + 26;
+    fy += (world.merchant.y - player.y) * 0.35;
+  }
+  const targetX = fx - camera.viewW / 2; const targetY = fy - camera.viewH / 2;
 
   const smooth = 1 - Math.pow(0.002, dt);
-  camera.x += (targetX - camera.x) * smooth;
-  camera.y += (targetY - camera.y) * smooth;
-  camera.x = Math.max(0, Math.min(world.width - camera.viewW, camera.x));
-  camera.y = Math.max(0, Math.min(world.height - camera.viewH, camera.y));
-
-  input.mouseWorldX = camera.x + input.mouseScreenX / scale;
-  input.mouseWorldY = camera.y + input.mouseScreenY / scale;
+  camera.x = Math.max(0, Math.min(world.width - camera.viewW, camera.x + (targetX - camera.x) * smooth));
+  camera.y = Math.max(0, Math.min(world.height - camera.viewH, camera.y + (targetY - camera.y) * smooth));
+  input.mouseWorldX = camera.x + input.mouseScreenX / scale; input.mouseWorldY = camera.y + input.mouseScreenY / scale;
 }
 
 export function stepSimulation(state, dt, audio, canvas) {
@@ -75,33 +51,29 @@ export function stepSimulation(state, dt, audio, canvas) {
   if (state.mode === 'title' || state.mode === 'victory') {
     updateCampfire(world, dt * 0.25, player);
     world.campfire.fuel = Math.max(72, world.campfire.fuel);
-    updateWorldEntities(world, dt, camera);
-    updateCamera(state, canvas, dt);
+    updateWorldEntities(world, dt, camera); updateCamera(state, canvas, dt);
     return;
   }
   if (state.mode !== 'playing' || state.paused) return;
 
   const phaseChanged = updateDayNightCycle(world, dt);
+  const setBanner = (timer) => {
+    const fc = getNightThreatForecast(world.day, world.weather.kind);
+    world.threatBanner = { title: fc.title, detail: fc.detail, timer, maxTimer: timer };
+  };
   if (phaseChanged === 'dusk') {
     if (world.day === 2) world.weather.kind = 'rain';
-    const fc = getNightThreatForecast(world.day, world.weather.kind);
-    world.threatBanner = { title: fc.title, detail: fc.detail, timer: 5.5, maxTimer: 5.5 };
-    playSound(audio, 'duskHorn');
+    setBanner(5.5); playSound(audio, 'duskHorn');
   } else if (phaseChanged === 'night') {
-    const fc = getNightThreatForecast(world.day, world.weather.kind);
-    world.threatBanner = { title: fc.title, detail: fc.detail, timer: 30, maxTimer: 30 };
+    setBanner(30);
     addPopup(world, `Night ${Math.min(MAX_NIGHTS, world.day)}/${MAX_NIGHTS} begins!`, player.x, player.y - 24, '#8bb8ff');
   } else if (phaseChanged === 'dawn') {
     world.threatBanner.timer = 0;
-    if (world.day <= MAX_NIGHTS) {
-      addPopup(world, `Day ${world.day}/${MAX_NIGHTS} · ${world.weather.kind.toUpperCase()}`, player.x, player.y - 24, '#ffd166');
-    }
+    if (world.day <= MAX_NIGHTS) addPopup(world, `Day ${world.day}/${MAX_NIGHTS} · ${world.weather.kind.toUpperCase()}`, player.x, player.y - 24, '#ffd166');
   }
   if (world.phase === 'night') {
-    if (!world.threatBanner?.title) {
-      const fc = getNightThreatForecast(world.day, world.weather.kind);
-      world.threatBanner = { title: fc.title, detail: fc.detail, timer: 30, maxTimer: 30 };
-    } else world.threatBanner.timer = Math.max(2, world.threatBanner.timer);
+    if (!world.threatBanner?.title) setBanner(30);
+    else world.threatBanner.timer = Math.max(2, world.threatBanner.timer);
   }
 
   updateCampfire(world, dt, player);
@@ -118,21 +90,12 @@ export function stepSimulation(state, dt, audio, canvas) {
   if (world.gameOverReason) { state.mode = 'gameover'; playSound(audio, 'gameover'); }
 }
 
-function hitRect(rect, x, y) {
-  return rect && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
-}
+function hitRect(rect, x, y) { return rect && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h; }
 
 function resetPlayState(state) {
-  const fresh = createGameState(state.world.seed, 'playing');
-  state.mode = fresh.mode;
-  state.paused = false;
-  state.world = fresh.world;
-  state.player = fresh.player;
-  state.enemyManager = fresh.enemyManager;
-  state.ui = fresh.ui;
-  state.camera = fresh.camera;
-  const statusEl = document.getElementById('status');
-  updateAccessibleStatus(statusEl, state);
+  const f = createGameState(state.world.seed, 'playing');
+  Object.assign(state, { mode: f.mode, paused: false, world: f.world, player: f.player, enemyManager: f.enemyManager, ui: f.ui, camera: f.camera });
+  updateAccessibleStatus(document.getElementById('status'), state);
 }
 
 export function bindControls(canvas, renderer, state, audio) {
@@ -151,7 +114,7 @@ export function bindControls(canvas, renderer, state, audio) {
   canvas.addEventListener('wheel', (evt) => {
     evt.preventDefault();
     const cur = state.camera.zoom || WORLD_SCALE;
-    state.camera.zoom = Math.max(2.0, Math.min(2.8, Number((cur + (evt.deltaY < 0 ? 0.25 : -0.25)).toFixed(2))));
+    state.camera.zoom = Math.max(1.6, Math.min(2.8, Number((cur + (evt.deltaY < 0 ? 0.2 : -0.2)).toFixed(2))));
   }, { passive: false });
   canvas.addEventListener('contextmenu', (evt) => evt.preventDefault());
 
@@ -206,7 +169,7 @@ export function bindControls(canvas, renderer, state, audio) {
     } else if (evt.code === 'Backquote') ui.craftOpen = !ui.craftOpen;
     else if (evt.code === 'Equal' || evt.code === 'Minus') {
       const cur = state.camera.zoom || WORLD_SCALE;
-      state.camera.zoom = Math.max(2.0, Math.min(2.8, Number((cur + (evt.code === 'Equal' ? 0.25 : -0.25)).toFixed(2))));
+      state.camera.zoom = Math.max(1.6, Math.min(2.8, Number((cur + (evt.code === 'Equal' ? 0.2 : -0.2)).toFixed(2))));
     } else if (evt.code === 'KeyO') {
       if (world.merchant?.present) ui.merchantOpen = !ui.merchantOpen;
       else addPopup(world, 'Merchant arrives Day 2', player.x, player.y - 16, '#ffd166');
@@ -245,13 +208,11 @@ export function bindControls(canvas, renderer, state, audio) {
 function updateAccessibleStatus(statusEl, state) {
   if (!statusEl) return;
   const { world, player, enemyManager, ui } = state;
-  const tx = Math.floor(player.x / world.tileSize);
-  const ty = Math.floor(player.y / world.tileSize);
-  const biome = getBiomeAt(world, player.x, player.y);
-  const quest = getBeaconQuestStatus(world, player);
+  const inv = player.inventory; const c = Math.ceil;
+  const tx = Math.floor(player.x / world.tileSize); const ty = Math.floor(player.y / world.tileSize);
   const boss = enemyManager.wolves.find((w) => w.isBoss && w.hp > 0);
-  const bossText = boss ? `, Boss ${Math.ceil(boss.hp)}/${boss.maxHp}` : '';
-  statusEl.textContent = `[${state.mode}] Night ${Math.min(MAX_NIGHTS, world.day)}/${MAX_NIGHTS} ${world.phase} [${world.weather.kind}] biome:${biome} at ${tx},${ty}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Thirst ${Math.ceil(player.thirst)}, Fire ${Math.ceil(world.campfire.fuel)}, Fe ${player.inventory.iron ?? 0}, Sh ${player.inventory.ember_shard ?? 0}, Mush ${player.inventory.cinder_mushroom ?? 0}, Obs ${player.inventory.obsidian ?? 0}, Fuel ${player.inventory.beacon_fuel ?? 0}, Slv ${player.inventory.healing_salve ?? 0}, Tab:${ui?.craftTab || 'camp'}, Panel:${ui?.craftOpen !== false ? 'open' : 'closed'}, Zoom:${(state.camera.zoom || WORLD_SCALE).toFixed(2)}, Merch:${world.merchant?.present ? 'on' : 'off'}, Chest:${player.hasStorageChest ? 'on' : 'off'}, ${quest.label}, Enemies ${enemyManager.wolves.length}${bossText}.`;
+  const bTxt = boss ? `, Boss ${c(boss.hp)}/${boss.maxHp}` : '';
+  statusEl.textContent = `[${state.mode}] Night ${Math.min(MAX_NIGHTS, world.day)}/${MAX_NIGHTS} ${world.phase} [${world.weather.kind}] biome:${getBiomeAt(world, player.x, player.y)} at ${tx},${ty}. HP ${c(player.hp)}, Hunger ${c(player.hunger)}, Thirst ${c(player.thirst)}, Fire ${c(world.campfire.fuel)}, Fe ${inv.iron ?? 0}, Sh ${inv.ember_shard ?? 0}, Mush ${inv.cinder_mushroom ?? 0}, Obs ${inv.obsidian ?? 0}, Fuel ${inv.beacon_fuel ?? 0}, Slv ${inv.healing_salve ?? 0}, Tab:${ui?.craftTab || 'camp'}, Panel:${ui?.craftOpen !== false ? 'open' : 'closed'}, Zoom:${(state.camera.zoom || WORLD_SCALE).toFixed(2)}, Merch:${world.merchant?.present ? 'on' : 'off'}, Chest:${player.hasStorageChest ? 'on' : 'off'}, ${getBeaconQuestStatus(world, player).label}, Enemies ${enemyManager.wolves.length}${bTxt}.`;
 }
 
 export function startGameLoop() {

@@ -10,40 +10,29 @@ export const MERCHANT_OFFERS = [
 ];
 
 export function createMerchantState(world) {
-  const tx = world.campfire.tx - 3;
-  const ty = world.campfire.ty - 2;
+  const tx = world.campfire.tx - 3; const ty = world.campfire.ty - 2;
   return {
-    present: false,
-    announcedDay: 0,
-    leftDay: 0,
-    x: (tx + 0.5) * world.tileSize,
-    y: (ty + 0.5) * world.tileSize,
-    radius: 10,
-    bobPhase: 0,
-    lineIndex: 0,
-    lineTimer: 4.0,
+    present: false, announcedDay: 0, leftDay: 0,
+    x: (tx + 0.5) * world.tileSize, y: (ty + 0.5) * world.tileSize,
+    radius: 10, bobPhase: 0, lineIndex: 0, lineTimer: 4.0,
   };
 }
 
 export function getMerchantLine(merchant) {
-  const lines = [
-    'Pelts & Shards for fine gear!',
-    '[O] / [E] Open Trade',
-    'Stock up before dusk!',
-  ];
+  const lines = ['Pelts & Shards for fine gear!', '[O] / [E] Open Trade', 'Stock up before dusk!'];
   return lines[merchant.lineIndex % lines.length];
+}
+
+export function getMerchantDialogue(merchant, merchantOpen = false) {
+  return merchantOpen ? 'Trade Pelts & Shards for rare gear!' : getMerchantLine(merchant);
 }
 
 export function updateMerchant(world, dt, audio) {
   const m = world.merchant;
   if (!m) return;
-
   m.bobPhase += dt * 3.5;
   m.lineTimer -= dt;
-  if (m.lineTimer <= 0) {
-    m.lineTimer = 4.2;
-    m.lineIndex = (m.lineIndex + 1) % 3;
-  }
+  if (m.lineTimer <= 0) { m.lineTimer = 4.2; m.lineIndex = (m.lineIndex + 1) % 3; }
 
   const shouldStay = world.day >= 2 && (world.phase === 'day' || world.phase === 'dusk');
   if (shouldStay && !m.present) {
@@ -72,27 +61,20 @@ export function getOfferDetails(player, offer) {
 }
 
 export function canExecuteTrade(world, player, offerId) {
-  if (!world.merchant || !world.merchant.present) return { ok: false, reason: 'Merchant away' };
+  if (!world.merchant?.present) return { ok: false, reason: 'Merchant away' };
   const offer = MERCHANT_OFFERS.find((o) => o.id === offerId);
   if (!offer) return { ok: false, reason: 'Invalid offer' };
   const details = getOfferDetails(player, offer);
   for (const [item, req] of Object.entries(details.cost)) {
-    if ((player.inventory[item] ?? 0) < req) {
-      return { ok: false, reason: `Need ${req} ${item}` };
-    }
+    if ((player.inventory[item] ?? 0) < req) return { ok: false, reason: `Need ${req} ${item}` };
   }
   return { ok: true, offer, details };
 }
 
 export function executeMerchantTrade(world, player, offerId, audio) {
   const check = canExecuteTrade(world, player, offerId);
-  if (!check.ok) {
-    addPopup(world, check.reason, player.x, player.y - 16, '#ff9f87');
-    return false;
-  }
-  for (const [item, req] of Object.entries(check.details.cost)) {
-    player.inventory[item] -= req;
-  }
+  if (!check.ok) { addPopup(world, check.reason, player.x, player.y - 16, '#ff9f87'); return false; }
+  for (const [item, req] of Object.entries(check.details.cost)) player.inventory[item] -= req;
 
   if (offerId === 'salve') {
     player.inventory.healing_salve = (player.inventory.healing_salve ?? 0) + 1;
@@ -102,8 +84,7 @@ export function executeMerchantTrade(world, player, offerId, audio) {
       player.inventory.obsidian = (player.inventory.obsidian ?? 0) + 1;
       addPopup(world, 'Bought +1 Obsidian', world.merchant.x, world.merchant.y - 20, '#d0bfff');
     } else {
-      player.weaponTier = 2;
-      player.activeSlot = 0;
+      player.weaponTier = 2; player.activeSlot = 0;
       addPopup(world, 'Bought Obsidian Blade!', world.merchant.x, world.merchant.y - 20, '#d0bfff');
     }
   } else if (offerId === 'beacon_fuel') {

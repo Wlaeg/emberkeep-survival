@@ -5,7 +5,7 @@ import { getActiveHotbarCount, HOTBAR_SLOTS } from './player.js';
 import { getLightSources } from './world.js';
 import { getBiomeAt } from './biome.js';
 import { getBeaconQuestStatus, MAX_NIGHTS } from './quest.js';
-import { canExecuteTrade, getMerchantLine, getOfferDetails, MERCHANT_OFFERS } from './merchant.js';
+import { canExecuteTrade, getMerchantDialogue, getOfferDetails, MERCHANT_OFFERS } from './merchant.js';
 
 const BASE_WORLD_SCALE = 2;
 const INK_COLOR = '#14101d';
@@ -55,6 +55,8 @@ function fillCircleGrad(ctx, x, y, r0, r1, stops) {
   for (const [offset, col] of stops) g.addColorStop(offset, col);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r1, 0, Math.PI * 2); ctx.fill();
 }
+
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 
 function makeSprite(w, h, drawFn) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -146,6 +148,8 @@ export function buildPixelSprites() {
     ['rainCollectorFull', 20, 20, { w: W, s: '#7e8ba3', b: '#4dabf7', h: '#d0ebff' }, [[3,3,14,15],[4,4,12,13,'w'],[4,7,12,2,'s'],[4,13,12,2,'s'],[5,4,10,3,'b'],[6,5,5,1,'h']]],
     ['ashLord', 26, 26, { d: '#3c2a42', o: COL_ORG, y: COL_YEL }, [[3,6,20,16],[1,2,4,7],[21,2,4,7],[5,7,16,13,'d'],[2,3,2,4,'o'],[22,3,2,4,'o'],[9,12,8,5,'o'],[7,9,3,2,'y'],[16,9,3,2,'y'],[11,13,4,3,'y']]],
     ['iconObsidian', 12, 12, { d: '#3c2459', p: '#7048e8', h: '#d0bfff' }, [[3,2,5,8],[1,5,3,5],[7,4,4,6],[4,3,3,6,'p'],[2,6,2,3,'d'],[8,5,2,4,'p'],[5,3,1,3,'h']]],
+    ['iconSalve', 12, 12, { c: '#c68b59', b: '#2b8a3e', l: COL_TEAL, h: '#e6fcf5' }, [[4,1,4,2],[3,3,6,2],[2,5,8,6],[5,2,2,1,'c'],[4,4,4,1,'l'],[3,6,6,4,'b'],[4,7,2,2,'l'],[4,7,1,1,'h']]],
+    ['iconBeaconFuel', 12, 12, { d: '#b84214', o: COL_ORG, y: COL_YEL, w: '#fff9db' }, [[3,2,6,8],[2,4,8,4],[4,3,4,6,'o'],[3,5,6,2,'o'],[4,4,4,4,'y'],[5,5,2,2,'w']]],
   ];
   for (const [name, w, h, pal, rs] of rects) s[name] = makeSprite(w, h, (c) => { for (const [x, y, rw, rh, col] of rs) fillRect(c, x, y, rw, rh, pal[col] || k); });
   return s;
@@ -197,14 +201,14 @@ export function renderWorldScene(renderer, state, now) {
       if (t === 0 && d < 4) fr(px + 5 + d * 4, py + 7, 2, 2, d === 0 ? COL_GOLD : '#6ea84f');
       else if (t === 1 && d < 3) fr(px + 6 + d * 4, py + 14, 3, 2, '#29442e');
       else if ((t === 2 || t === 5 || t === 6) && d < 4) fr(px + 4 + d * 4, py + 11, 3, 2, t === 2 ? '#856950' : t === 5 ? '#6b5954' : '#534d5e');
-      else if (t === 7) { fr(px + 3, py + 9, 10, 3, '#5a2214'); fr(px + 4, py + 10, 7, 1, ((now / 360 + tx) & 1) === 0 ? '#e85d22' : COL_ORG); }
+      else if (t === 7) { fr(px + 2, py + 8, 12, 4, '#5a1e12'); fr(px + 4, py + 9, 8, 2, ((now / 300 + tx) & 1) === 0 ? '#ff7b29' : COL_GOLD); }
       else if (t === 4 && d < 6) fr(px + 6 + Math.floor(Math.sin(now * 0.004 + tx) * 2), py + 10, 6, 1, '#73cbe6');
     }
   }
 
   for (const rip of world.waterRipples) {
-    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(0.85, rip.life / rip.maxLife));
-    ctx.strokeStyle = '#bce6ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(rip.x, rip.y, rip.radius, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(0.9, rip.life / rip.maxLife));
+    ctx.strokeStyle = '#d0ebff'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(rip.x, rip.y, rip.radius, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
   }
   const ring = (x, y, rad, col, dash) => {
     ctx.save(); ctx.strokeStyle = col; ctx.setLineDash(dash); ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
@@ -227,151 +231,123 @@ export function renderWorldScene(renderer, state, now) {
     ctx.globalAlpha = 0.75; sp(structSpr[prevK] ?? sprites.spikes, htx * ts + 2, hty * ts + 2); ctx.globalAlpha = 1;
   }
 
-  const drawables = [];
+  const drawables = []; const push = (y, draw) => drawables.push({ y, draw });
   const resM = {
     tree: [sprites.tree, -12, -21], dead_tree: [sprites.deadTree, -12, -21], iron_ore: [sprites.ironOre, -10, -10],
     ember_node: [sprites.emberNode, -9, -11], bush: [sprites.bushFull, -9, -9], cinder_mushroom: [sprites.cinderMushroom, -8, -8],
     obsidian: [sprites.obsidian, -10, -11], rock: [sprites.rock, -10, -10],
   };
-  for (const n of world.resources) {
-    if (n.depleted) continue;
-    drawables.push({
-      y: n.y,
-      draw: () => {
-        const jx = n.shake > 0 ? Math.sin(now * 0.14) * 2 : 0;
-        drawShadow(ctx, n.x, n.y + 7, 10, 4, 0.32);
-        const [spr, ox, oy] = resM[n.kind] ?? resM.rock;
-        sp(spr, n.x + ox + jx, n.y + oy);
-        drawPipBar(ctx, n.x, n.y - 16, 16, n.hp, n.maxHp);
-      },
-    });
-  }
+  for (const n of world.resources) if (!n.depleted) push(n.y, () => {
+    const jx = n.shake > 0 ? Math.sin(now * 0.14) * 2 : 0;
+    drawShadow(ctx, n.x, n.y + 7, 10, 4, 0.32);
+    const [spr, ox, oy] = resM[n.kind] ?? resM.rock;
+    sp(spr, n.x + ox + jx, n.y + oy); drawPipBar(ctx, n.x, n.y - 16, 16, n.hp, n.maxHp);
+  });
 
-  for (const s of world.structures) {
-    drawables.push({
-      y: s.kind === 'bear_trap' || s.kind === 'snare' ? s.y - 6 : s.y,
-      draw: () => {
-        if (s.kind !== 'bear_trap' && s.kind !== 'snare') fr(s.x - 8, s.y + 5, 16, 3, 'rgba(12,14,22,0.34)');
-        if (s.kind === 'bear_trap') sp(s.armed ? sprites.bearTrapOpen : sprites.bearTrapSnapped, s.x - 9, s.y - 8);
-        else if (s.kind === 'snare') sp(sprites.snare, s.x - 9, s.y - 7);
-        else if (s.kind === 'watchtower') { sp(sprites.watchtower, s.x - 12, s.y - 26); drawPipBar(ctx, s.x, s.y - 28, 18, s.hp, s.maxHp); }
-        else if (s.kind === 'beacon') { sp(sprites.beaconUnlit, s.x - 11, s.y - 17); if (s.lit) drawFlameSprite(ctx, s.x, s.y - 10, 1.35, now, 1.6); }
-        else if (s.kind === 'rain_collector') {
-          sp((s.waterCharges ?? 0) > 0 ? sprites.rainCollectorFull : sprites.rainCollectorEmpty, s.x - 10, s.y - 12);
-          for (let c = 0; c < (s.maxCharges ?? 3); c++) fr(s.x - 7 + c * 5, s.y - 15, 4, 2, c < (s.waterCharges ?? 0) ? COL_SKY : '#2c2638');
-        } else if (s.kind === 'storage_chest') {
-          sp(sprites.storageChest, s.x - 10, s.y - 10);
-          if (Math.hypot(player.x - s.x, player.y - s.y) <= 58) drawText(ctx, '[E] STASH', s.x, s.y - 13, '#ffe8a3', 'b6', 'c');
-        } else if (s.kind === 'fence' || s.kind === 'wooden_spikes' || s.kind === 'spikes_mk2') {
-          const isF = s.kind === 'fence';
-          sp(structSpr[s.kind], s.x - (isF ? 12 : 10), s.y - (isF ? 12 : 10));
-          drawPipBar(ctx, s.x, s.y - 14, 15, s.hp, s.maxHp, s.kind === 'spikes_mk2' ? COL_SKY : '#e8a254');
-        } else if (s.kind === 'workbench') sp(sprites.workbench, s.x - 11, s.y - 11);
-        else { sp(sprites.standingTorch, s.x - 6, s.y - 14); drawFlameSprite(ctx, s.x, s.y - 8, 0.62, now + s.id * 97, 0.9); }
-      },
-    });
-  }
+  for (const s of world.structures) push(s.kind === 'bear_trap' || s.kind === 'snare' ? s.y - 6 : s.y, () => {
+    if (s.kind !== 'bear_trap' && s.kind !== 'snare') fr(s.x - 8, s.y + 5, 16, 3, 'rgba(12,14,22,0.34)');
+    if (s.kind === 'bear_trap') sp(s.armed ? sprites.bearTrapOpen : sprites.bearTrapSnapped, s.x - 9, s.y - 8);
+    else if (s.kind === 'snare') sp(sprites.snare, s.x - 9, s.y - 7);
+    else if (s.kind === 'watchtower') { sp(sprites.watchtower, s.x - 12, s.y - 26); drawPipBar(ctx, s.x, s.y - 28, 18, s.hp, s.maxHp); }
+    else if (s.kind === 'beacon') { sp(sprites.beaconUnlit, s.x - 11, s.y - 17); if (s.lit) drawFlameSprite(ctx, s.x, s.y - 10, 1.35, now, 1.6); }
+    else if (s.kind === 'rain_collector') {
+      sp((s.waterCharges ?? 0) > 0 ? sprites.rainCollectorFull : sprites.rainCollectorEmpty, s.x - 10, s.y - 12);
+      for (let c = 0; c < (s.maxCharges ?? 3); c++) fr(s.x - 7 + c * 5, s.y - 15, 4, 2, c < (s.waterCharges ?? 0) ? COL_SKY : '#2c2638');
+    } else if (s.kind === 'storage_chest') {
+      sp(sprites.storageChest, s.x - 10, s.y - 10);
+      if (Math.hypot(player.x - s.x, player.y - s.y) <= 58) drawText(ctx, '[E] STASH', s.x, s.y - 13, '#ffe8a3', 'b6', 'c');
+    } else if (s.kind === 'fence' || s.kind === 'wooden_spikes' || s.kind === 'spikes_mk2') {
+      const isF = s.kind === 'fence';
+      sp(structSpr[s.kind], s.x - (isF ? 12 : 10), s.y - (isF ? 12 : 10));
+      drawPipBar(ctx, s.x, s.y - 14, 15, s.hp, s.maxHp, s.kind === 'spikes_mk2' ? COL_SKY : '#e8a254');
+    } else if (s.kind === 'workbench') sp(sprites.workbench, s.x - 11, s.y - 11);
+    else { sp(sprites.standingTorch, s.x - 6, s.y - 14); drawFlameSprite(ctx, s.x, s.y - 8, 0.62, now + s.id * 97, 0.9); }
+  });
 
   const pSprM = { wood: sprites.iconWood, berries: sprites.iconBerry, pelt: sprites.iconPelt, cinder_mushroom: sprites.iconMushroom, obsidian: sprites.iconObsidian, stone: sprites.iconStone };
-  for (const p of world.pickups) {
-    drawables.push({
-      y: p.y,
-      draw: () => {
-        const bob = Math.sin(now * 0.006 + p.id) * 1.5;
-        fr(p.x - 4, p.y + 4, 8, 2, 'rgba(12,14,22,0.3)');
-        if (p.kind === 'iron' || p.kind === 'ember_shard') {
-          fr(p.x - 4, p.y - 5 + bob, 8, 8, INK_COLOR);
-          fr(p.x - 3, p.y - 4 + bob, 6, 6, p.kind === 'ember_shard' ? COL_ORG : COL_SKY);
-          if (p.kind === 'ember_shard') fr(p.x - 1, p.y - 3 + bob, 2, 4, COL_YEL);
-        } else sp(pSprM[p.kind] ?? sprites.iconStone, p.x - 6, p.y - 7 + bob);
-      },
-    });
-  }
+  for (const p of world.pickups) push(p.y, () => {
+    const bob = Math.sin(now * 0.006 + p.id) * 1.5;
+    fr(p.x - 4, p.y + 4, 8, 2, 'rgba(12,14,22,0.3)');
+    if (p.kind === 'iron' || p.kind === 'ember_shard') {
+      fr(p.x - 4, p.y - 5 + bob, 8, 8, INK_COLOR);
+      fr(p.x - 3, p.y - 4 + bob, 6, 6, p.kind === 'ember_shard' ? COL_ORG : COL_SKY);
+      if (p.kind === 'ember_shard') fr(p.x - 1, p.y - 3 + bob, 2, 4, COL_YEL);
+    } else sp(pSprM[p.kind] ?? sprites.iconStone, p.x - 6, p.y - 7 + bob);
+  });
 
   if (world.merchant?.present) {
     const m = world.merchant;
-    drawables.push({
-      y: m.y,
-      draw: () => {
-        const mb = Math.sin(m.bobPhase) * 0.8;
-        drawShadow(ctx, m.x, m.y + 7, 7, 3);
-        sp(sprites.merchant, m.x - 8, m.y - 16 + mb);
-        fr(m.x + 6, m.y - 4 + mb, 3, 4, COL_YEL);
-        fr(m.x - 46, m.y - 28, 92, 10, 'rgba(16,14,24,0.82)');
-        drawText(ctx, getMerchantLine(m), m.x, m.y - 21, COL_GOLD, 'b6', 'c');
-      },
+    push(m.y, () => {
+      const mb = Math.sin(m.bobPhase) * 0.8;
+      fr(m.x - 16, m.y + 4, 30, 12, '#6b2032'); strokeRect(ctx, m.x - 16, m.y + 4, 30, 12, COL_GOLD, 1);
+      fr(m.x - 15, m.y + 1, 7, 5, '#8c5834');
+      sp(sprites.iconSalve, m.x - 12, m.y + 6, 8, 8); sp(sprites.iconObsidianBlade, m.x - 3, m.y + 6, 8, 8); sp(sprites.iconBeaconFuel, m.x + 6, m.y + 6, 8, 8);
+      drawShadow(ctx, m.x, m.y + 7, 7, 3);
+      sp(sprites.merchant, m.x - 8, m.y - 16 + mb); fr(m.x + 6, m.y - 4 + mb, 3, 4, COL_YEL);
+      fr(m.x - 58, m.y - 31, 116, 12, 'rgba(16,14,24,0.92)'); strokeRect(ctx, m.x - 58, m.y - 31, 116, 12, COL_GOLD, 1);
+      fr(m.x - 2, m.y - 19, 4, 2, COL_GOLD);
+      drawText(ctx, getMerchantDialogue(m, state.ui?.merchantOpen), m.x, m.y - 23, COL_GOLD, 'b6', 'c');
     });
   }
 
-  drawables.push({
-    y: world.campfire.y,
-    draw: () => {
-      const f = world.campfire; drawShadow(ctx, f.x, f.y + 5, 13, 5);
-      sp(f.tier >= 3 ? sprites.campfireT3 : f.tier === 2 ? sprites.campfireT2 : sprites.campfireT1, f.x - 12, f.y - 11);
-      if (f.fuel > 0) drawFlameSprite(ctx, f.x, f.y - 1, 1.0, now, 0.65 + 0.55 * (f.fuel / f.maxFuel) + (f.tier - 1) * 0.22);
-    },
+  push(world.campfire.y, () => {
+    const f = world.campfire; drawShadow(ctx, f.x, f.y + 5, 13, 5);
+    sp(f.tier >= 3 ? sprites.campfireT3 : f.tier === 2 ? sprites.campfireT2 : sprites.campfireT1, f.x - 12, f.y - 11);
+    if (f.fuel > 0) drawFlameSprite(ctx, f.x, f.y - 1, 1.0, now, 0.65 + 0.55 * (f.fuel / f.maxFuel) + (f.tier - 1) * 0.22);
   });
 
-  drawables.push({
-    y: player.y,
-    draw: () => {
-      const bob = player.walkPhase > 0 ? Math.sin(player.walkPhase) * 1.4 : 0;
-      drawShadow(ctx, player.x, player.y + 7, 7, 3);
-      ctx.save(); ctx.translate(Math.round(player.x), Math.round(player.y - 9 + bob));
-      if (player.facingX < 0) ctx.scale(-1, 1);
-      if (player.hitFlash > 0 && Math.floor(now / 60) % 2 === 0) ctx.globalAlpha = 0.55;
-      sp(player.walkPhase > 0 && Math.floor(player.walkPhase / 3) % 2 === 1 ? sprites.keeperWalk : sprites.keeperIdle, -8, -8);
-      if (player.hasRainCloak) fr(-6, -2, 12, 4, '#228be6');
-      if (player.armor > 0) { fr(-5, -1, 10, 3, '#c5b4d9'); fr(-4, 1, 8, 2, '#7d6c96'); }
+  push(player.y, () => {
+    const bob = player.walkPhase > 0 ? Math.sin(player.walkPhase) * 1.4 : 0;
+    drawShadow(ctx, player.x, player.y + 7, 7, 3);
+    ctx.save(); ctx.translate(Math.round(player.x), Math.round(player.y - 9 + bob));
+    if (player.facingX < 0) ctx.scale(-1, 1);
+    if (player.hitFlash > 0 && Math.floor(now / 60) % 2 === 0) ctx.globalAlpha = 0.55;
+    sp(player.walkPhase > 0 && Math.floor(player.walkPhase / 3) % 2 === 1 ? sprites.keeperWalk : sprites.keeperIdle, -8, -8);
+    if (player.hasRainCloak) fr(-6, -2, 12, 4, '#228be6');
+    if (player.armor > 0) { fr(-5, -1, 10, 3, '#c5b4d9'); fr(-4, 1, 8, 2, '#7d6c96'); }
+    ctx.restore();
+
+    const sid = activeSlot ? activeSlot.id : 'axe';
+    if (sid === 'torch' && player.inventory.torch > 0) sp(sprites.iconTorch, player.x + Math.cos(player.aimAngle) * 10 - 6, player.y - 4 + Math.sin(player.aimAngle) * 8 - 6);
+    else if (sid === 'axe') sp(player.weaponTier >= 2 ? sprites.iconObsidianBlade : player.axeTier >= 2 ? sprites.iconIronAxe : sprites.iconAxe, player.x + Math.cos(player.aimAngle) * 9 - 6, player.y - 3 + Math.sin(player.aimAngle) * 7 - 6);
+    if (player.hasLantern) fr(player.x - (player.facingX >= 0 ? 7 : -5), player.y - 3, 3, 4, COL_YEL);
+    if (player.swingTimer > 0) {
+      ctx.save(); ctx.strokeStyle = player.weaponTier >= 2 ? 'rgba(177,151,252,0.9)' : 'rgba(235,244,255,0.85)';
+      ctx.lineWidth = player.weaponTier >= 2 ? 4 : 3; ctx.beginPath(); ctx.arc(player.x, player.y - 3, player.weaponTier >= 2 ? 24 : 20, player.swingAngle - 0.85, player.swingAngle + 0.85); ctx.stroke(); ctx.restore();
+    }
+    if (player.torchSwingTimer > 0) {
+      ctx.save();
+      for (const [col, lw, rad, spA] of [['rgba(255,130,35,0.9)', 7, 32, 1], ['rgba(255,232,128,0.95)', 3, 30, 0.9]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(player.x, player.y - 3, rad, player.torchSwingAngle - spA, player.torchSwingAngle + spA); ctx.stroke();
+      }
       ctx.restore();
-
-      const sid = activeSlot ? activeSlot.id : 'axe';
-      if (sid === 'torch' && player.inventory.torch > 0) sp(sprites.iconTorch, player.x + Math.cos(player.aimAngle) * 10 - 6, player.y - 4 + Math.sin(player.aimAngle) * 8 - 6);
-      else if (sid === 'axe') sp(player.weaponTier >= 2 ? sprites.iconObsidianBlade : player.axeTier >= 2 ? sprites.iconIronAxe : sprites.iconAxe, player.x + Math.cos(player.aimAngle) * 9 - 6, player.y - 3 + Math.sin(player.aimAngle) * 7 - 6);
-      if (player.hasLantern) fr(player.x - (player.facingX >= 0 ? 7 : -5), player.y - 3, 3, 4, COL_YEL);
-      if (player.swingTimer > 0) {
-        ctx.save(); ctx.strokeStyle = player.weaponTier >= 2 ? 'rgba(177,151,252,0.9)' : 'rgba(235,244,255,0.85)';
-        ctx.lineWidth = player.weaponTier >= 2 ? 4 : 3; ctx.beginPath(); ctx.arc(player.x, player.y - 3, player.weaponTier >= 2 ? 24 : 20, player.swingAngle - 0.85, player.swingAngle + 0.85); ctx.stroke(); ctx.restore();
-      }
-      if (player.torchSwingTimer > 0) {
-        ctx.save();
-        for (const [col, lw, rad, spA] of [['rgba(255,130,35,0.9)', 7, 32, 1], ['rgba(255,232,128,0.95)', 3, 30, 0.9]]) {
-          ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(player.x, player.y - 3, rad, player.torchSwingAngle - spA, player.torchSwingAngle + spA); ctx.stroke();
-        }
-        ctx.restore();
-      }
-    },
+    }
   });
 
-  for (const w of enemyManager.wolves) {
-    drawables.push({
-      y: w.y,
-      draw: () => {
-        const hover = w.flying ? -6 + Math.sin(now * 0.012 + w.id) * 2.5 : 0;
-        const bs = w.isBoss ? 1.65 : 1;
-        drawShadow(ctx, w.x, w.y + (w.isBoss ? 9 : 6), w.isBoss ? 18 : w.flying ? 6 : 9, w.isBoss ? 7 : 3, 0.42);
-        if (w.isBoss) ring(w.x, w.y + 4, 20 + Math.sin(now * 0.01) * 2, 'rgba(255,146,43,0.55)', [3, 3]);
-        const spr = w.kind === 'ash_lord' ? sprites.ashLord : w.kind === 'ash_spitter' ? sprites.ashSpitter
-          : w.kind === 'ash_alpha' ? sprites.alphaWolf : w.kind === 'cinder_crow' ? (w.state === 'dive' ? sprites.cinderCrowDive : sprites.cinderCrow)
-            : w.kind === 'bramble_hound' ? sprites.brambleHound : w.kind === 'ash_wisp' ? sprites.ashWisp
-              : w.kind === 'ember_bat' ? (Math.floor(w.animPhase * 1.3) % 2 === 0 ? sprites.emberBatA : sprites.emberBatB)
-                : w.kind === 'fog_stalker' ? (Math.floor(w.animPhase * 0.65) % 2 === 0 ? sprites.fogStalkerA : sprites.fogStalkerB)
-                  : (Math.floor(w.animPhase) % 2 === 0 ? sprites.wolfA : sprites.wolfB);
-        ctx.save(); ctx.translate(Math.round(w.x), Math.round(w.y - 2 + hover));
-        if (w.facingX < 0) ctx.scale(-1, 1);
-        if (w.hitFlash > 0) ctx.globalAlpha = 0.65;
-        sp(spr, -(spr.width * bs) / 2, -(spr.height * bs) / 2, spr.width * bs, spr.height * bs);
-        ctx.restore();
-        if (w.rootedTimer > 0) strokeRect(ctx, w.x - 8, w.y + 2, 16, 4, COL_GOLD, 1);
-        if (w.slowTimer > 0) fr(w.x - 3, w.y + 3, 6, 2, COL_SKY);
-        drawPipBar(ctx, w.x, w.y - (w.isBoss ? 27 : 13) + hover, w.isBoss ? 38 : 16, w.hp, w.maxHp, w.burningTimer > 0 ? COL_ORG : w.isBoss ? COL_GOLD : '#ff4d6d');
-      },
-    });
-  }
+  for (const w of enemyManager.wolves) push(w.y, () => {
+    const hover = w.flying ? -6 + Math.sin(now * 0.012 + w.id) * 2.5 : 0; const bs = w.isBoss ? 1.65 : 1;
+    drawShadow(ctx, w.x, w.y + (w.isBoss ? 9 : 6), w.isBoss ? 18 : w.flying ? 6 : 9, w.isBoss ? 7 : 3, 0.42);
+    if (w.isBoss) ring(w.x, w.y + 4, 20 + Math.sin(now * 0.01) * 2, 'rgba(255,146,43,0.55)', [3, 3]);
+    else if (w.kind === 'cinder_crow' && w.state === 'dive') ring(w.x - w.facingX * 6, w.y - 2 + hover, 9, 'rgba(255,146,43,0.65)', [2, 2]);
+    const spr = ({
+      ash_lord: sprites.ashLord, ash_spitter: sprites.ashSpitter, ash_alpha: sprites.alphaWolf,
+      cinder_crow: w.state === 'dive' ? sprites.cinderCrowDive : sprites.cinderCrow, bramble_hound: sprites.brambleHound, ash_wisp: sprites.ashWisp,
+      ember_bat: (Math.floor(w.animPhase * 1.3) & 1) ? sprites.emberBatB : sprites.emberBatA,
+      fog_stalker: (Math.floor(w.animPhase * 0.65) & 1) ? sprites.fogStalkerB : sprites.fogStalkerA,
+    })[w.kind] ?? ((Math.floor(w.animPhase) & 1) ? sprites.wolfB : sprites.wolfA);
+    ctx.save(); ctx.translate(Math.round(w.x), Math.round(w.y - 2 + hover));
+    if (w.facingX < 0) ctx.scale(-1, 1);
+    if (w.hitFlash > 0) ctx.globalAlpha = 0.65;
+    sp(spr, -(spr.width * bs) / 2, -(spr.height * bs) / 2, spr.width * bs, spr.height * bs);
+    ctx.restore();
+    if (w.rootedTimer > 0) strokeRect(ctx, w.x - 8, w.y + 2, 16, 4, COL_GOLD, 1);
+    if (w.slowTimer > 0) fr(w.x - 3, w.y + 3, 6, 2, COL_SKY);
+    drawPipBar(ctx, w.x, w.y - (w.isBoss ? 27 : 13) + hover, w.isBoss ? 38 : 16, w.hp, w.maxHp, w.burningTimer > 0 ? COL_ORG : w.isBoss ? COL_GOLD : '#ff4d6d');
+  });
 
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
-  for (const pt of world.particles) if (!pt.lit) { ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / pt.maxLife)); fr(pt.x, pt.y, pt.size, pt.size, pt.color); }
+  for (const pt of world.particles) if (!pt.lit) { ctx.globalAlpha = clamp01(pt.life / pt.maxLife); fr(pt.x, pt.y, pt.size, pt.size, pt.color); }
   ctx.globalAlpha = 1; ctx.restore();
 }
 
@@ -405,6 +381,7 @@ export function renderLightingPass(renderer, state, now) {
   const b = world.structures.find((s) => s.kind === 'beacon' && s.lit && s.hp > 0);
   if (b) {
     const bx = (b.x - camera.x) * scale; const by = (b.y - 12 - camera.y) * scale;
+    fillCircleGrad(ctx, bx, by, 6, 84 * (scale / 2), [[0, 'rgba(255,224,102,0.45)'], [0.5, 'rgba(255,146,43,0.18)'], [1, 'rgba(255,146,43,0)']]);
     const bw = 22 * (scale / 2) * (1 + Math.sin(now * 0.014) * 0.08);
     const bg = ctx.createLinearGradient(bx - bw, 0, bx + bw, 0);
     [[0, 'rgba(255,146,43,0)'], [0.28, 'rgba(255,176,64,0.34)'], [0.5, 'rgba(255,249,219,0.78)'], [0.72, 'rgba(255,176,64,0.34)'], [1, 'rgba(255,146,43,0)']].forEach(([o, c]) => bg.addColorStop(o, c));
@@ -447,9 +424,11 @@ export function renderWeatherPass(renderer, state, now) {
   const { ctx } = renderer; const { world, camera } = state;
   const cw = renderer.canvas.width; const ch = renderer.canvas.height; const scale = camera.zoom || BASE_WORLD_SCALE;
   if (world.weather.kind === 'rain') {
-    ctx.save(); ctx.strokeStyle = 'rgba(165,210,255,0.45)'; ctx.lineWidth = 2; ctx.beginPath();
-    for (const d of world.rainDrops) { const sx = (d.x - camera.x) * scale; const sy = (d.y - camera.y) * scale; ctx.moveTo(sx, sy); ctx.lineTo(sx - 4, sy + 14); }
-    ctx.stroke(); ctx.restore();
+    for (const [col, lw, dx, dy, rem] of [['rgba(145,195,245,0.42)', 1.6, -4, 13, 1], ['rgba(195,232,255,0.72)', 2.5, -6, 20, 0]]) {
+      ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+      world.rainDrops.forEach((d, i) => { if (i % 2 === rem) { const sx = (d.x - camera.x) * scale; const sy = (d.y - camera.y) * scale; ctx.moveTo(sx, sy); ctx.lineTo(sx + dx, sy + dy); } });
+      ctx.stroke(); ctx.restore();
+    }
   } else if (world.weather.kind === 'fog') {
     ctx.save();
     for (let i = 0; i < 5; i++) {
@@ -592,22 +571,26 @@ export function renderPixelHud(renderer, state, now) {
   }
 
   if (state.ui?.merchantOpen && world.merchant?.present) {
-    const mx = cw - 286; const my = 186;
-    drawPanel(ctx, mx, my, 270, 214, COL_GOLD);
-    t('WANDERING MERCHANT', mx + 12, my + 20, COL_GOLD, 'b12');
-    const cb = { x: mx + 242, y: my + 7, w: 20, h: 18 };
+    const mx = cw - 340; const my = 184;
+    drawPanel(ctx, mx, my, 324, 256, COL_GOLD);
+    t('WANDERING MERCHANT · TRADE', mx + 12, my + 20, COL_GOLD, 'b12');
+    const cb = { x: mx + 296, y: my + 7, w: 20, h: 18 };
     fillRect(ctx, cb.x, cb.y, cb.w, cb.h, '#4a2b34'); t('X', cb.x + 10, cb.y + 13, COL_GOLD, 'b11', 'c');
     uiHits.merchantCloseBtn = cb;
+    const mIcon = { salve: sprites.iconSalve, blade: sprites.iconObsidianBlade, beacon_fuel: sprites.iconBeaconFuel };
     MERCHANT_OFFERS.forEach((off, i) => {
       const det = getOfferDetails(player, off); const ok = canExecuteTrade(world, player, off.id).ok;
-      const box = { id: off.id, x: mx + 10, y: my + 32 + i * 50, w: 250, h: 44 };
-      bx(box.x, box.y, box.w, box.h, ok ? 'rgba(56,82,64,0.88)' : COL_DARK, ok ? COL_MINT : COL_BDR);
-      t(`[${i + 1}] ${det.label}`, box.x + 8, box.y + 16, ok ? COL_WARM : COL_DIM, 'b11');
-      t(det.rewardLabel, box.x + box.w - 8, box.y + 16, COL_MINT, 'b11', 'r');
-      t(`Cost: ${det.costLabel}`, box.x + 8, box.y + 33, ok ? COL_GOLD : COL_MUT, '10');
+      const box = { id: off.id, x: mx + 10, y: my + 32 + i * 64, w: 304, h: 56 };
+      bx(box.x, box.y, box.w, box.h, ok ? 'rgba(52,82,62,0.92)' : COL_DARK, ok ? COL_MINT : COL_BDR);
+      bx(box.x + 8, box.y + 10, 36, 36, '#14111d', ok ? COL_GOLD : '#534a66');
+      drawSprite(ctx, mIcon[off.id], box.x + 13, box.y + 15, 26, 26);
+      t(`[${i + 1}] ${det.label}`, box.x + 52, box.y + 22, ok ? COL_WARM : COL_DIM, 'b13');
+      t(`Cost: ${det.costLabel}`, box.x + 52, box.y + 42, ok ? COL_GOLD : COL_MUT, '11');
+      t(det.rewardLabel, box.x + box.w - 10, box.y + 21, COL_MINT, 'b11', 'r');
+      if (ok) { fillRect(ctx, box.x + box.w - 46, box.y + 30, 36, 17, '#2b8a3e'); t('BUY', box.x + box.w - 28, box.y + 42, COL_WARM, 'b10', 'c'); }
       uiHits.merchantOffers.push(box);
     });
-    t('Click offer or [1]-[3] · [O] Close', mx + 135, my + 200, '#cfc9dc', '10', 'c');
+    t('Click BUY or [1]-[3] · [O] Close', mx + 162, my + 240, '#cfc9dc', '11', 'c');
   }
 
   const slotCount = getActiveHotbarCount(player); const slotS = 46; const totalW = slotCount * slotS + (slotCount - 1) * 5;

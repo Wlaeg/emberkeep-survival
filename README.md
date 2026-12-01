@@ -16,7 +16,7 @@ Enter or explore the competition on make.fun (referral code `19r9v80b`): [make.f
 - **Aim & Gather / Attack / Place / Light Beacon**: Mouse cursor + Left Click
 - **Interact (Merchant Trade / Beacon / Rain Collector / Storage Chest / Pond / Food)**: `E` or Right Click
 - **Switch Craft / Gear / Build Panel Tab**: `Tab` (or click `CAMP(10)` / `GEAR(10)` / `BUILD(4)`) · **Collapse / Expand Panel**: `` ` `` (or click `[-]` / `[+]`)
-- **Camera Zoom**: `-` / `=` or Mouse Wheel (`2.0x`–`2.8x`)
+- **Camera Zoom**: `-` / `=` or Mouse Wheel (`1.6x`–`2.8x`)
 - **Open / Close Wandering Merchant Trade Panel (Day 2+)**: `O` (`1`–`3` or Click to trade, `Esc` close)
 - **Heal**: `Z` Bandage (`+40 HP`) · `Y` Healing Salve (`+70 HP, +15 Hunger`)
 - **Stoke Campfire**: `F` (or `[Q]` near the fire; uses Wood or Beacon Fuel)
