@@ -11,17 +11,22 @@ You are the keeper of the last campfire. Canvas 2D, pixel art, zero external
 dependencies, zero network requests. All game files live in `game/`, all references
 inside `game/` are relative paths or `data:` URIs.
 
-- Day: WASD move + mouse interact. Gather wood / berries / stone. Craft torches,
-  wooden spikes, campfire upgrades. Health + hunger meters, one small inventory.
-- Night: shadow wolves approach from the dark. The firelight radius is the safe
-  zone. Drive them off with torches; if the campfire dies, you lose.
+- Day: WASD move + mouse interact. Gather wood / berries / stone / wolf pelts.
+  Manage health, hunger, thirst (pond drinking & canteen), and 8-slot inventory.
+  Craft torches, wooden spikes, campfire upgrades, and a Workbench for tier-2 gear
+  (Canteen, Pelt Armor vs Bear Traps trade-off).
+- Night & Weather: clear, rain (shrinks firelight & burns fuel faster), and fog
+  (low visibility & closer spawns). Face Shadow Wolves (with lunge telegraph),
+  Ash Alphas, sine-flying Ember Bats, and axe-resistant Fog Stalkers. Drive them
+  off with torches and traps; if the campfire dies, you lose.
 - Day/night cycle changes the danger; every resource is a choice between surviving
   tonight and building for tomorrow.
-- Look: warm day palette, cold night palette + firelight. HUD and world share one
-  pixel-art style. Sound: WebAudio-synthesized, no external audio files.
-- Files, one job each: `world.js` / `player.js` / `enemies.js` / `craft.js` /
-  `render.js` / `audio.js` / `main.js`. Clear file names and function names — the
-  judge sees mostly file paths and first declarations.
+- Look: warm day palette, dusk amber, cold night + rain/fog atmosphere + firelight,
+  off-screen threat arrows. HUD and world share one pixel-art style. Sound:
+  WebAudio-synthesized, no external audio files.
+- Files, one job each: `world.js` / `weather.js` / `player.js` / `enemies.js` /
+  `craft.js` / `render.js` / `audio.js` / `main.js`. Clear file names and function
+  names — the judge sees mostly file paths and first declarations.
 
 ## Deliverables (all in this repo)
 

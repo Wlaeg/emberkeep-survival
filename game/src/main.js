@@ -1,7 +1,8 @@
 // Game entrypoint: state lifecycle, keyboard/mouse input bindings, camera look-ahead, and simulation loop.
 
 import { createWorld, updateCampfire, updateDayNightCycle, updateWorldEntities, addPopup } from './world.js';
-import { createPlayer, damagePlayer, eatBerries, performPrimaryAction, selectSlot, stokeCampfire, triggerTorchSweep, updatePlayer } from './player.js';
+import { getNightThreatForecast, updateWeatherEffects } from './weather.js';
+import { createPlayer, damagePlayer, performPrimaryAction, selectSlot, stokeCampfire, triggerKillShake, triggerTorchSweep, updatePlayer, useHydrationOrFood } from './player.js';
 import { CRAFT_RECIPES, executeCraftRecipe, placeStructure } from './craft.js';
 import { createEnemyManager, updateEnemies } from './enemies.js';
 import { createAudioEngine, playSound, toggleMute, unlockAudio } from './audio.js';
@@ -68,15 +69,40 @@ export function stepSimulation(state, dt, audio, canvas) {
   if (state.mode !== 'playing' || state.paused) return;
 
   const phaseChanged = updateDayNightCycle(state.world, dt);
-  if (phaseChanged === 'night') {
+  if (phaseChanged === 'dusk') {
+    if (state.world.day === 2) state.world.weather.kind = 'rain';
+    const forecast = getNightThreatForecast(state.world.day, state.world.weather.kind);
+    state.world.threatBanner = {
+      title: forecast.title,
+      detail: forecast.detail,
+      timer: 5.5,
+      maxTimer: 5.5,
+    };
+    playSound(audio, 'duskHorn');
+  } else if (phaseChanged === 'night') {
     addPopup(state.world, `Night ${state.world.day} begins!`, state.player.x, state.player.y - 24, '#8bb8ff');
   } else if (phaseChanged === 'dawn') {
-    addPopup(state.world, `Dawn of Day ${state.world.day}!`, state.player.x, state.player.y - 24, '#ffd166');
+    addPopup(
+      state.world,
+      `Day ${state.world.day} · ${state.world.weather.kind.toUpperCase()}`,
+      state.player.x,
+      state.player.y - 24,
+      '#ffd166',
+    );
   }
 
   updateCampfire(state.world, dt);
   updatePlayer(state.world, state.player, state.input, dt, audio);
-  updateEnemies(state.world, state.player, state.enemyManager, dt, audio, damagePlayer);
+  updateEnemies(
+    state.world,
+    state.player,
+    state.enemyManager,
+    dt,
+    audio,
+    damagePlayer,
+    () => triggerKillShake(state.player),
+  );
+  updateWeatherEffects(state.world, dt, state.camera);
   updateWorldEntities(state.world, dt, state.camera);
   updateCamera(state, canvas, dt);
 
@@ -150,7 +176,7 @@ export function bindControls(canvas, renderer, state, audio) {
         const ty = Math.floor(state.input.mouseWorldY / state.world.tileSize);
         placeStructure(state.world, state.player, 'standing_torch', tx, ty, audio);
       } else {
-        eatBerries(state.world, state.player, audio);
+        useHydrationOrFood(state.world, state.player, audio);
       }
       return;
     }
@@ -209,9 +235,9 @@ export function bindControls(canvas, renderer, state, audio) {
 
     if (evt.code.startsWith('Digit')) {
       const idx = Number(evt.code.replace('Digit', '')) - 1;
-      if (idx >= 0 && idx < 6) selectSlot(state.player, idx);
+      if (idx >= 0 && idx < 8) selectSlot(state.player, idx);
     } else if (evt.code === 'KeyE') {
-      eatBerries(state.world, state.player, audio);
+      useHydrationOrFood(state.world, state.player, audio);
     } else if (evt.code === 'KeyF') {
       stokeCampfire(state.world, state.player, audio);
     } else if (evt.code === 'Space') {
@@ -234,8 +260,10 @@ export function bindControls(canvas, renderer, state, audio) {
 
 function updateAccessibleStatus(statusEl, state) {
   if (!statusEl) return;
-  const { world, player } = state;
-  statusEl.textContent = `Day ${world.day} ${world.phase}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Fire ${Math.ceil(world.campfire.fuel)}.`;
+  const { world, player, enemyManager } = state;
+  const tx = Math.floor(player.x / world.tileSize);
+  const ty = Math.floor(player.y / world.tileSize);
+  statusEl.textContent = `Day ${world.day} ${world.phase} [${world.weather.kind}] at ${tx},${ty}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Thirst ${Math.ceil(player.thirst)}, Fire ${Math.ceil(world.campfire.fuel)}, Enemies ${enemyManager.wolves.length}.`;
 }
 
 export function startGameLoop() {
@@ -263,7 +291,7 @@ export function startGameLoop() {
     renderFrame(renderer, state, now);
 
     statusAccum += dt;
-    if (statusAccum >= 1.0) {
+    if (statusAccum >= 0.25) {
       statusAccum = 0;
       updateAccessibleStatus(statusEl, state);
     }

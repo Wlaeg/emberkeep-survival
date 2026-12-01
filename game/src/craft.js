@@ -49,7 +49,55 @@ export const CRAFT_RECIPES = [
     resultLabel: '+45 Food +25 HP',
     nearFire: true,
   },
+  {
+    id: 'workbench',
+    key: 'C',
+    label: 'Workbench',
+    shortCost: '5 Wood 3 Stone',
+    cost: { wood: 5, stone: 3 },
+    resultLabel: 'Unlock T2',
+    nearFire: false,
+  },
+  {
+    id: 'canteen',
+    key: 'J',
+    label: 'Canteen',
+    shortCost: '2 Wood 1 Stone',
+    cost: { wood: 2, stone: 1 },
+    resultLabel: '3 Water Sips',
+    nearFire: false,
+    requiresWorkbench: true,
+  },
+  {
+    id: 'pelt_armor',
+    key: 'H',
+    label: 'Pelt Armor',
+    shortCost: '2 Pelt 2 Wood',
+    cost: { pelt: 2, wood: 2 },
+    resultLabel: '-40% DMG',
+    nearFire: false,
+    requiresWorkbench: true,
+  },
+  {
+    id: 'bear_trap',
+    key: 'X',
+    label: 'Bear Trap',
+    shortCost: '1 Pelt 2 Stone',
+    cost: { pelt: 1, stone: 2 },
+    resultLabel: 'Root +34 DMG',
+    nearFire: false,
+    requiresWorkbench: true,
+  },
 ];
+
+export function hasNearbyWorkbench(world, player, range = 118) {
+  for (const s of world.structures) {
+    if (s.kind === 'workbench' && s.hp > 0) {
+      if (Math.hypot(s.x - player.x, s.y - player.y) <= range) return true;
+    }
+  }
+  return false;
+}
 
 export function getCampfireUpgradeCost(tier) {
   if (tier === 1) return { wood: 5, stone: 4, label: '5W 4S' };
@@ -64,6 +112,22 @@ export function canCraftRecipe(world, player, recipeId) {
   if (recipe.nearFire) {
     const dist = Math.hypot(player.x - world.campfire.x, player.y - world.campfire.y);
     if (dist > 96) return { ok: false, reason: 'Stand near campfire' };
+  }
+
+  if (recipe.requiresWorkbench && !hasNearbyWorkbench(world, player)) {
+    return { ok: false, reason: 'Need Workbench nearby' };
+  }
+
+  if (recipeId === 'pelt_armor' && player.armor >= 0.4) {
+    return { ok: false, reason: 'Armor equipped' };
+  }
+
+  if (recipeId === 'canteen' && player.hasCanteen && player.canteenCharges >= player.canteenMax) {
+    return { ok: false, reason: 'Canteen already full' };
+  }
+
+  if (recipeId === 'workbench' && player.pendingBuild === 'workbench') {
+    return { ok: false, reason: 'Click ground to place' };
   }
 
   let cost = recipe.cost;
@@ -111,9 +175,44 @@ export function executeCraftRecipe(world, player, recipeId, audio) {
 
   if (recipeId === 'spikes') {
     player.inventory.spikes += 1;
-    player.activeSlot = 5;
+    player.activeSlot = 6;
     spawnParticles(world, player.x, player.y - 6, '#d4a373', 8, 42, false);
     addPopup(world, '+1 Spikes ready (Click to place)', player.x, player.y - 16, '#f4d58d');
+    playSound(audio, 'craft');
+    return true;
+  }
+
+  if (recipeId === 'workbench') {
+    player.pendingBuild = 'workbench';
+    spawnParticles(world, player.x, player.y - 6, '#e6be8a', 10, 48, false);
+    addPopup(world, 'Workbench ready (Click to place)', player.x, player.y - 16, '#ffe8a3');
+    playSound(audio, 'craft');
+    return true;
+  }
+
+  if (recipeId === 'canteen') {
+    player.hasCanteen = true;
+    player.canteenMax = 3;
+    player.canteenCharges = 3;
+    spawnParticles(world, player.x, player.y - 6, '#74c0fc', 10, 46, false);
+    addPopup(world, 'Canteen Crafted (3/3)', player.x, player.y - 16, '#a5d8ff');
+    playSound(audio, 'craft');
+    return true;
+  }
+
+  if (recipeId === 'pelt_armor') {
+    player.armor = 0.40;
+    spawnParticles(world, player.x, player.y - 6, '#d8b4e2', 14, 54, false);
+    addPopup(world, 'Pelt Armor (-40% DMG)', player.x, player.y - 18, '#e5dbff');
+    playSound(audio, 'armorEquip');
+    return true;
+  }
+
+  if (recipeId === 'bear_trap') {
+    player.inventory.trap = (player.inventory.trap ?? 0) + 1;
+    player.activeSlot = 7;
+    spawnParticles(world, player.x, player.y - 6, '#adb5bd', 10, 46, false);
+    addPopup(world, '+1 Bear Trap (Click to place)', player.x, player.y - 16, '#dee2e6');
     playSound(audio, 'craft');
     return true;
   }
@@ -160,6 +259,12 @@ export function validatePlacement(world, player, kind, tx, ty) {
   if (kind === 'standing_torch' && player.inventory.torch <= 0) {
     return { ok: false, reason: 'No torch in bag' };
   }
+  if (kind === 'bear_trap' && (player.inventory.trap ?? 0) <= 0) {
+    return { ok: false, reason: 'No bear traps in bag' };
+  }
+  if (kind === 'workbench' && player.pendingBuild !== 'workbench') {
+    return { ok: false, reason: 'Craft Workbench first' };
+  }
   return { ok: true };
 }
 
@@ -172,25 +277,43 @@ export function placeStructure(world, player, kind, tx, ty, audio) {
 
   if (kind === 'wooden_spikes') player.inventory.spikes -= 1;
   if (kind === 'standing_torch') player.inventory.torch -= 1;
+  if (kind === 'bear_trap') player.inventory.trap -= 1;
+  if (kind === 'workbench') player.pendingBuild = null;
 
   const x = (tx + 0.5) * world.tileSize;
   const y = (ty + 0.5) * world.tileSize;
-  world.structures.push({
+  const hp = kind === 'workbench' ? 160 : kind === 'wooden_spikes' ? 72 : kind === 'bear_trap' ? 2 : 90;
+  const structure = {
     id: world.nextEntityId++,
     kind,
     tx,
     ty,
     x,
     y,
-    hp: kind === 'wooden_spikes' ? 72 : 90,
-    maxHp: kind === 'wooden_spikes' ? 72 : 90,
+    hp,
+    maxHp: hp,
     flash: 0,
     burnTimer: 0,
-  });
+  };
+  if (kind === 'bear_trap') {
+    structure.armed = true;
+    structure.usesLeft = 2;
+    structure.rearmTimer = 0;
+    structure.decayTimer = 0;
+  }
+  world.structures.push(structure);
   world.stats.structuresBuilt += 1;
 
-  spawnParticles(world, x, y, kind === 'standing_torch' ? '#ffd166' : '#c99b63', 10, 48, kind === 'standing_torch');
-  addPopup(world, kind === 'standing_torch' ? 'Torch Planted' : 'Spikes Built', x, y - 14, '#ffe8a3');
+  const pColor = kind === 'standing_torch' ? '#ffd166' : kind === 'bear_trap' ? '#adb5bd' : '#c99b63';
+  spawnParticles(world, x, y, pColor, 10, 48, kind === 'standing_torch');
+  const label = kind === 'standing_torch'
+    ? 'Torch Planted'
+    : kind === 'workbench'
+      ? 'Workbench Built!'
+      : kind === 'bear_trap'
+        ? 'Bear Trap Armed'
+        : 'Spikes Built';
+  addPopup(world, label, x, y - 14, '#ffe8a3');
   playSound(audio, 'build');
   return true;
 }

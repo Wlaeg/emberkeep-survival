@@ -140,6 +140,37 @@ export function playSound(audio, effectName) {
       playTone(ctx, 'sawtooth', 220, 110, 0.30, 0.12);
       playTone(ctx, 'sawtooth', 165, 72, 0.48, 0.12, 0.22);
       break;
+    case 'drink':
+      playTone(ctx, 'sine', 340, 620, 0.10, 0.08);
+      playTone(ctx, 'sine', 480, 820, 0.11, 0.08, 0.07);
+      break;
+    case 'trapSnap':
+      playTone(ctx, 'square', 520, 140, 0.09, 0.14);
+      playFilteredNoise(audio, 'highpass', 1900, 0.08, 0.12);
+      break;
+    case 'batScreech':
+      playTone(ctx, 'triangle', 1240, 760, 0.12, 0.08);
+      playTone(ctx, 'sine', 1520, 980, 0.10, 0.06, 0.04);
+      break;
+    case 'stalkerGroan':
+      playTone(ctx, 'sawtooth', 84, 58, 0.34, 0.12);
+      playTone(ctx, 'triangle', 122, 92, 0.28, 0.07, 0.05);
+      break;
+    case 'resist':
+      playTone(ctx, 'square', 220, 160, 0.08, 0.09);
+      break;
+    case 'armorEquip':
+      playTone(ctx, 'triangle', 260, 390, 0.12, 0.10);
+      playTone(ctx, 'sine', 520, 780, 0.16, 0.09, 0.08);
+      break;
+    case 'duskHorn':
+      playTone(ctx, 'sawtooth', 146, 138, 0.42, 0.09);
+      playTone(ctx, 'triangle', 220, 196, 0.46, 0.07, 0.08);
+      break;
+    case 'killHeavy':
+      playTone(ctx, 'sawtooth', 160, 52, 0.22, 0.15);
+      playFilteredNoise(audio, 'lowpass', 580, 0.18, 0.14);
+      break;
     default:
       break;
   }

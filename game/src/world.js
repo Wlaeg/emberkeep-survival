@@ -1,14 +1,16 @@
 // World generation, day-night rhythm, campfire sanctuary, resources, structures, and weather particles.
 
+import { createWeatherState, getWeatherModifiers, rollDailyWeather } from './weather.js';
+
 export const WORLD_CONFIG = {
   cols: 64,
   rows: 48,
   tileSize: 24,
-  dayDurationSec: 72,
+  dayDurationSec: 60,
   campTileX: 32,
   campTileY: 24,
   campfireBaseRadius: [0, 152, 206, 266],
-  campfireBurnPerSec: [0, 0.85, 0.72, 0.60],
+  campfireBurnPerSec: [0, 0.70, 0.58, 0.48],
   standingTorchRadius: 102,
 };
 
@@ -30,8 +32,8 @@ export function createWorld(seed = 4219) {
 
   // Tile IDs: 0=meadow grass, 1=lush moss, 2=dirt clearing, 3=stone path, 4=water
   const ponds = [
-    { x: campTileX - 11, y: campTileY - 7, rx: 3.1, ry: 2.2 },
-    { x: campTileX + 12, y: campTileY + 8, rx: 3.4, ry: 2.3 },
+    { x: campTileX - 10, y: campTileY - 6, rx: 3.0, ry: 2.1 },
+    { x: campTileX + 7.5, y: campTileY + 4.5, rx: 2.8, ry: 2.0 },
   ];
 
   for (let y = 0; y < rows; y++) {
@@ -137,23 +139,46 @@ export function createWorld(seed = 4219) {
     pickups: [],
     particles: [],
     popups: [],
+    waterRipples: [],
+    rainDrops: [],
     campfire,
     day: 1,
     timeOfDay: 0.14,
     phase: 'day',
     darkness: 0,
+    weather: createWeatherState(),
+    threatBanner: { title: '', detail: '', timer: 0, maxTimer: 5.5 },
     weatherTimer: 0,
     nextEntityId: 1000,
     stats: {
       gatheredWood: 0,
       gatheredBerries: 0,
       gatheredStone: 0,
+      gatheredPelts: 0,
       structuresBuilt: 0,
       wolvesRepelled: 0,
       wolvesSlain: 0,
     },
     gameOverReason: null,
   };
+}
+
+export function isNearWater(world, x, y, range = 38) {
+  const { tileSize, cols, rows, tiles } = world;
+  const minTx = Math.max(0, Math.floor((x - range) / tileSize));
+  const maxTx = Math.min(cols - 1, Math.floor((x + range) / tileSize));
+  const minTy = Math.max(0, Math.floor((y - range) / tileSize));
+  const maxTy = Math.min(rows - 1, Math.floor((y + range) / tileSize));
+  for (let ty = minTy; ty <= maxTy; ty++) {
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      if (tiles[ty * cols + tx] === 4) {
+        const cx = (tx + 0.5) * tileSize;
+        const cy = (ty + 0.5) * tileSize;
+        if (Math.hypot(x - cx, y - cy) <= range) return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function updateDayNightCycle(world, dt) {
@@ -163,6 +188,7 @@ export function updateDayNightCycle(world, dt) {
   if (world.timeOfDay >= 1) {
     world.timeOfDay -= 1;
     world.day += 1;
+    rollDailyWeather(world);
     for (const node of world.resources) {
       if (node.depleted) {
         node.regrowDays -= 1;
@@ -174,23 +200,24 @@ export function updateDayNightCycle(world, dt) {
     }
   }
 
+  const mods = getWeatherModifiers(world);
   const t = world.timeOfDay;
   if (t < 0.50) {
     world.phase = 'day';
-    world.darkness = 0.03;
-  } else if (t < 0.62) {
+    world.darkness = 0.03 + mods.extraDarkness * 0.45;
+  } else if (t < 0.63) {
     world.phase = 'dusk';
-    const k = (t - 0.50) / 0.12;
-    world.darkness = 0.03 + k * 0.55;
-  } else if (t < 0.92) {
+    const k = (t - 0.50) / 0.13;
+    world.darkness = 0.03 + k * 0.54 + mods.extraDarkness * 0.65;
+  } else if (t < 0.93) {
     world.phase = 'night';
-    const edgeIn = Math.min(1, (t - 0.62) / 0.06);
-    const edgeOut = Math.min(1, (0.92 - t) / 0.04);
-    world.darkness = 0.58 + Math.min(edgeIn, edgeOut) * 0.30;
+    const edgeIn = Math.min(1, (t - 0.63) / 0.06);
+    const edgeOut = Math.min(1, (0.93 - t) / 0.04);
+    world.darkness = Math.min(0.94, 0.57 + Math.min(edgeIn, edgeOut) * 0.28 + mods.extraDarkness);
   } else {
     world.phase = 'dawn';
-    const k = (t - 0.92) / 0.08;
-    world.darkness = 0.58 * (1 - k) + 0.03;
+    const k = (t - 0.93) / 0.07;
+    world.darkness = 0.57 * (1 - k) + 0.03;
   }
 
   return prevPhase !== world.phase ? world.phase : null;
@@ -205,12 +232,13 @@ export function updateCampfire(world, dt) {
     return;
   }
 
+  const mods = getWeatherModifiers(world);
   const nightFactor = world.phase === 'night' ? 1.32 : world.phase === 'dusk' ? 1.12 : 0.85;
-  const burnRate = WORLD_CONFIG.campfireBurnPerSec[fire.tier] * nightFactor;
+  const burnRate = WORLD_CONFIG.campfireBurnPerSec[fire.tier] * nightFactor * mods.fireBurnScale;
   fire.fuel = Math.max(0, fire.fuel - burnRate * dt);
 
   const ratio = Math.max(0.22, fire.fuel / fire.maxFuel);
-  const targetRadius = WORLD_CONFIG.campfireBaseRadius[fire.tier] * (0.45 + 0.55 * Math.sqrt(ratio));
+  const targetRadius = WORLD_CONFIG.campfireBaseRadius[fire.tier] * (0.45 + 0.55 * Math.sqrt(ratio)) * mods.fireRadiusScale;
   fire.radius += (targetRadius - fire.radius) * Math.min(1, dt * 4);
 
   fire.emberTimer -= dt;
@@ -335,6 +363,9 @@ export function isTileBlocked(world, tx, ty) {
   for (const r of world.resources) {
     if (!r.depleted && r.tx === tx && r.ty === ty) return true;
   }
+  for (const s of world.structures) {
+    if (s.kind === 'workbench' && s.tx === tx && s.ty === ty) return true;
+  }
   return false;
 }
 
@@ -352,7 +383,7 @@ export function damageResourceNode(world, node, dmg = 1) {
   node.regrowDays = node.kind === 'bush' ? 1 : 2;
 
   if (node.kind === 'tree') {
-    spawnPickup(world, 'wood', node.x - 4, node.y + 2, 1);
+    spawnPickup(world, 'wood', node.x - 4, node.y + 2, 2);
     spawnPickup(world, 'wood', node.x + 5, node.y - 2, 2);
   } else if (node.kind === 'bush') {
     spawnPickup(world, 'berries', node.x, node.y, 2);
@@ -364,6 +395,11 @@ export function damageResourceNode(world, node, dmg = 1) {
 }
 
 export function updateWorldEntities(world, dt, camera) {
+  if (world.threatBanner.timer > 0) {
+    world.threatBanner.timer = Math.max(0, world.threatBanner.timer - dt);
+  }
+  const mods = getWeatherModifiers(world);
+
   for (const r of world.resources) {
     if (r.shake > 0) r.shake = Math.max(0, r.shake - dt);
   }
@@ -386,7 +422,18 @@ export function updateWorldEntities(world, dt, camera) {
         });
       }
       if (world.phase === 'night') {
-        s.hp = Math.max(0, s.hp - 0.5 * dt);
+        s.hp = Math.max(0, s.hp - 0.5 * mods.torchBurnScale * dt);
+      }
+    } else if (s.kind === 'bear_trap') {
+      if (s.rearmTimer > 0) {
+        s.rearmTimer -= dt;
+        if (s.rearmTimer <= 0 && s.usesLeft > 0) {
+          s.armed = true;
+        }
+      }
+      if (s.decayTimer > 0) {
+        s.decayTimer -= dt;
+        if (s.decayTimer <= 0) s.hp = 0;
       }
     }
     if (s.flash > 0) s.flash = Math.max(0, s.flash - dt);

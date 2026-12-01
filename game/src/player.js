@@ -1,6 +1,7 @@
-// Keeper state, movement & obstacle collision, hunger/health survival loop, inventory, and primary actions.
+// Keeper state, movement & obstacle collision, hunger/thirst/health survival loop, armor, and primary actions.
 
-import { addPopup, damageResourceNode, spawnParticles } from './world.js';
+import { addPopup, damageResourceNode, isNearWater, spawnParticles } from './world.js';
+import { getWeatherModifiers } from './weather.js';
 import { placeStructure, validatePlacement } from './craft.js';
 import { hitEnemy, repelWolvesWithTorch } from './enemies.js';
 import { playSound } from './audio.js';
@@ -11,7 +12,9 @@ export const HOTBAR_SLOTS = [
   { id: 'wood', label: 'Wood', key: '3', infinite: false },
   { id: 'berries', label: 'Berry', key: '4', infinite: false },
   { id: 'stone', label: 'Stone', key: '5', infinite: false },
-  { id: 'spikes', label: 'Spikes', key: '6', infinite: false },
+  { id: 'pelt', label: 'Pelt', key: '6', infinite: false },
+  { id: 'spikes', label: 'Spikes', key: '7', infinite: false },
+  { id: 'trap', label: 'Trap', key: '8', infinite: false },
 ];
 
 export function createPlayer(world) {
@@ -28,13 +31,22 @@ export function createPlayer(world) {
     maxHp: 100,
     hunger: 90,
     maxHunger: 100,
+    thirst: 92,
+    maxThirst: 100,
+    hasCanteen: false,
+    canteenCharges: 0,
+    canteenMax: 3,
+    armor: 0,
+    pendingBuild: null,
     activeSlot: 0,
     inventory: {
       wood: 4,
       berries: 3,
       stone: 2,
       torch: 1,
+      pelt: 0,
       spikes: 0,
+      trap: 0,
     },
     swingTimer: 0,
     swingAngle: 0,
@@ -53,12 +65,17 @@ export function selectSlot(player, index) {
   }
 }
 
+export function triggerKillShake(player) {
+  player.shakePower = Math.max(player.shakePower, 9.0);
+}
+
 export function addInventoryItem(world, player, kind, amount) {
   if (amount <= 0) return;
   player.inventory[kind] = (player.inventory[kind] ?? 0) + amount;
   if (kind === 'wood') world.stats.gatheredWood += amount;
   if (kind === 'berries') world.stats.gatheredBerries += amount;
   if (kind === 'stone') world.stats.gatheredStone += amount;
+  if (kind === 'pelt') world.stats.gatheredPelts += amount;
 }
 
 function resolveMovementCollision(world, player, nextX, nextY) {
@@ -79,6 +96,11 @@ function resolveMovementCollision(world, player, nextX, nextY) {
     if (Math.hypot(px - campfire.x, py - campfire.y) < r + 11) return true;
     for (const node of resources) {
       if (!node.depleted && Math.hypot(px - node.x, py - node.y) < r + node.radius * 0.72) {
+        return true;
+      }
+    }
+    for (const s of world.structures) {
+      if (s.kind === 'workbench' && Math.hypot(px - s.x, py - s.y) < r + 10) {
         return true;
       }
     }
@@ -136,29 +158,76 @@ export function updatePlayer(world, player, input, dt, audio) {
     }
     if (dist < 16 && p.age > 0.15) {
       addInventoryItem(world, player, p.kind, p.amount);
-      const label = p.kind === 'wood' ? 'Wood' : p.kind === 'berries' ? 'Berry' : 'Stone';
-      const color = p.kind === 'wood' ? '#f4c078' : p.kind === 'berries' ? '#ff7a8a' : '#cfd9e8';
+      const label = p.kind === 'wood' ? 'Wood' : p.kind === 'berries' ? 'Berry' : p.kind === 'pelt' ? 'Pelt' : 'Stone';
+      const color = p.kind === 'wood' ? '#f4c078' : p.kind === 'berries' ? '#ff7a8a' : p.kind === 'pelt' ? '#d8b4e2' : '#cfd9e8';
       addPopup(world, `+${p.amount} ${label}`, p.x, p.y - 6, color);
       playSound(audio, 'pickup');
       world.pickups.splice(i, 1);
     }
   }
 
-  // Hunger and campfire warmth regeneration
+  // Hunger, thirst, and campfire warmth regeneration
+  const mods = getWeatherModifiers(world);
   const hungerDrain = (mx !== 0 || my !== 0 ? 0.92 : 0.72) * dt;
+  const thirstDrain = (mx !== 0 || my !== 0 ? 1.05 : 0.80) * mods.thirstDrainScale * dt;
   player.hunger = Math.max(0, player.hunger - hungerDrain);
-  if (player.hunger <= 0) {
+  player.thirst = Math.max(0, player.thirst - thirstDrain);
+
+  if (player.hunger <= 0 || player.thirst <= 0) {
     player.hp = Math.max(0, player.hp - 3.4 * dt);
     if (player.hp <= 0 && !world.gameOverReason) {
-      world.gameOverReason = 'starved';
+      world.gameOverReason = player.thirst <= 0 ? 'dehydrated' : 'starved';
     }
-  } else if (player.hunger >= 55 && player.hp < player.maxHp) {
+  } else if (player.hunger >= 50 && player.thirst >= 40 && player.hp < player.maxHp) {
     const distFire = Math.hypot(player.x - world.campfire.x, player.y - world.campfire.y);
     if (world.campfire.fuel > 0 && distFire <= world.campfire.radius * 0.65) {
       const healRate = world.campfire.tier >= 2 ? 2.6 : 1.6;
       player.hp = Math.min(player.maxHp, player.hp + healRate * dt);
     }
   }
+}
+
+export function drinkFromPondOrCanteen(world, player, audio) {
+  if (isNearWater(world, player.x, player.y, 40)) {
+    const canDrink = player.thirst < player.maxThirst - 1;
+    const canRefill = player.hasCanteen && player.canteenCharges < player.canteenMax;
+    if (!canDrink && !canRefill) {
+      addPopup(world, 'Not thirsty', player.x, player.y - 14, '#a5d8ff');
+      return false;
+    }
+    player.thirst = Math.min(player.maxThirst, player.thirst + 40);
+    if (player.hasCanteen) player.canteenCharges = player.canteenMax;
+    spawnParticles(world, player.x, player.y - 2, '#74c0fc', 9, 44, false);
+    addPopup(
+      world,
+      canRefill ? '+40 Thirst · Canteen Full' : '+40 Thirst',
+      player.x,
+      player.y - 16,
+      '#74c0fc',
+    );
+    playSound(audio, 'drink');
+    return true;
+  }
+
+  if (player.hasCanteen && player.canteenCharges > 0 && player.thirst < player.maxThirst - 8) {
+    player.canteenCharges -= 1;
+    player.thirst = Math.min(player.maxThirst, player.thirst + 40);
+    spawnParticles(world, player.x, player.y - 4, '#74c0fc', 7, 36, false);
+    addPopup(world, `+40 Thirst (${player.canteenCharges}/${player.canteenMax})`, player.x, player.y - 16, '#74c0fc');
+    playSound(audio, 'drink');
+    return true;
+  }
+  return false;
+}
+
+export function useHydrationOrFood(world, player, audio) {
+  if (isNearWater(world, player.x, player.y, 40)) {
+    return drinkFromPondOrCanteen(world, player, audio);
+  }
+  if (player.hasCanteen && player.canteenCharges > 0 && player.thirst < 75) {
+    return drinkFromPondOrCanteen(world, player, audio);
+  }
+  return eatBerries(world, player, audio);
 }
 
 export function eatBerries(world, player, audio) {
@@ -220,7 +289,7 @@ export function triggerTorchSweep(world, player, enemyManager, audio) {
     true,
   );
   playSound(audio, 'torchSwing');
-  repelWolvesWithTorch(world, player, enemyManager, player.aimAngle, audio);
+  repelWolvesWithTorch(world, player, enemyManager, player.aimAngle, audio, () => triggerKillShake(player));
   return true;
 }
 
@@ -230,6 +299,26 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
   const slot = HOTBAR_SLOTS[player.activeSlot];
   const tx = Math.floor(mouseWorld.x / world.tileSize);
   const ty = Math.floor(mouseWorld.y / world.tileSize);
+
+  // Place pending Workbench when crafted
+  if (player.pendingBuild === 'workbench') {
+    const check = validatePlacement(world, player, 'workbench', tx, ty);
+    if (check.ok) {
+      return placeStructure(world, player, 'workbench', tx, ty, audio);
+    }
+    addPopup(world, check.reason, mouseWorld.x, mouseWorld.y - 10, '#ff9f87');
+    return false;
+  }
+
+  // Place Bear Trap when Trap slot is selected
+  if (slot.id === 'trap' && (player.inventory.trap ?? 0) > 0) {
+    const check = validatePlacement(world, player, 'bear_trap', tx, ty);
+    if (check.ok) {
+      return placeStructure(world, player, 'bear_trap', tx, ty, audio);
+    }
+    addPopup(world, check.reason, mouseWorld.x, mouseWorld.y - 10, '#ff9f87');
+    return false;
+  }
 
   // Place wooden spikes when Spikes slot is selected
   if (slot.id === 'spikes' && player.inventory.spikes > 0) {
@@ -270,7 +359,7 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
     if (dist <= 52) {
       const angDiff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - player.aimAngle), Math.cos(Math.atan2(dy, dx) - player.aimAngle)));
       if (angDiff <= 1.25) {
-        hitEnemy(world, wolf, 16, (dx / Math.max(1, dist)) * 120, (dy / Math.max(1, dist)) * 120, false, audio);
+        hitEnemy(world, wolf, 16, (dx / Math.max(1, dist)) * 120, (dy / Math.max(1, dist)) * 120, false, audio, 'axe', () => triggerKillShake(player));
         hitAnyWolf = true;
       }
     }
@@ -311,7 +400,8 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
 
 export function damagePlayer(world, player, amount, fromX, fromY, audio) {
   if (player.invulnTimer > 0 || player.hp <= 0) return false;
-  player.hp = Math.max(0, player.hp - amount);
+  const mitigated = Math.max(1, Math.round(amount * (1 - (player.armor ?? 0))));
+  player.hp = Math.max(0, player.hp - mitigated);
   player.invulnTimer = 0.68;
   player.hitFlash = 0.25;
   player.shakePower = 6;
@@ -321,8 +411,14 @@ export function damagePlayer(world, player, amount, fromX, fromY, audio) {
   const dist = Math.max(1, Math.hypot(dx, dy));
   resolveMovementCollision(world, player, player.x + (dx / dist) * 16, player.y + (dy / dist) * 16);
 
-  spawnParticles(world, player.x, player.y, '#ff5964', 10, 62, false);
-  addPopup(world, `-${amount} HP`, player.x, player.y - 16, '#ff6b6b');
+  spawnParticles(world, player.x, player.y, player.armor > 0 ? '#d8b4e2' : '#ff5964', 10, 62, false);
+  addPopup(
+    world,
+    player.armor > 0 ? `-${mitigated} HP (ARMOR)` : `-${mitigated} HP`,
+    player.x,
+    player.y - 16,
+    '#ff6b6b',
+  );
   playSound(audio, 'hurt');
 
   if (player.hp <= 0 && !world.gameOverReason) {
