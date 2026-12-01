@@ -74,38 +74,38 @@ export function getNightThreatForecast(day, weatherKind) {
   if (day === 1) {
     return {
       title: 'NIGHT 1/7 · SHADOW WOLVES PROWL',
-      detail: 'Feed the fire · Watch Cinder Crows in Ash Wastes!',
+      detail: 'KEEP FIRE LIT · SWEEP TORCH [SPACE] TO REPEL',
     };
   }
   if (day === 5) {
     return {
-      title: 'NIGHT 5/7 · ASH CHIEFTAIN BOSS APPROACHES!',
-      detail: 'Drops 3 Pelts & 2 Obsidian! Watch Bramble Hounds & Spitters!',
+      title: 'NIGHT 5/7 · ASH CHIEFTAIN BOSS',
+      detail: 'DODGE LUNGE · TORCH BURN · DROPS 2 OBSIDIAN',
     };
   }
   if (day >= 7) {
     return {
-      title: `NIGHT ${day}/7 · FINAL SIEGE · LIGHT THE BEACON!`,
-      detail: 'Endure till dawn or fuel & ignite the Beacon to win!',
+      title: `NIGHT ${day}/7 · FINAL SIEGE`,
+      detail: 'ENDURE TILL DAWN — OR LIGHT THE BEACON!',
     };
   }
   if (weatherKind === 'rain') {
     return {
       title: `NIGHT ${day}/7 · RAIN, BATS & BRAMBLE HOUNDS`,
-      detail: 'Rain Collector fills · Rain Cloak shields fire & thirst!',
+      detail: 'RAIN COLLECTOR FILLS · RAIN CLOAK SHIELDS THIRST',
     };
   }
   if (weatherKind === 'fog') {
     return {
       title: `NIGHT ${day}/7 · FOG STALKERS & ASH WISPS`,
-      detail: 'Lantern burns Ash Wisps 2x · Torch repels Fog Stalkers!',
+      detail: 'LANTERN BURNS WISPS 2x · TORCH REPELS STALKERS',
     };
   }
   return {
     title: `NIGHT ${day}/7 · ${day >= 3 ? 'ASH SPITTERS & HOUND PACK' : 'HOUND PACK & EMBER BATS'}`,
     detail: day >= 3
-      ? 'Use Fences to funnel hounds · Close in on Ash Spitters!'
-      : 'Fast Bramble Hounds hunt in packs · Build Fences & Spikes!',
+      ? 'FENCES BLOCK HOUNDS · CLOSE MELEE ON SPITTERS'
+      : 'FAST BRAMBLE HOUNDS HUNT IN PACKS · BUILD SPIKES!',
   };
 }
 
