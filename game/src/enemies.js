@@ -9,15 +9,18 @@ export function createEnemyManager() {
     wolves: [],
     spawnTimer: 1.5,
     waveCountForNight: 0,
+    bossSpawnedForNight: false,
   };
 }
 
 function createWolf(world, kind, x, y) {
   const specs = {
-    shadow_wolf: { hp: 36, speed: 94, damage: 12, radius: 8, flying: false, axeResist: 1.0, dropsPelt: true },
-    ash_alpha: { hp: 68, speed: 82, damage: 18, radius: 10, flying: false, axeResist: 1.0, dropsPelt: true },
-    ember_bat: { hp: 20, speed: 134, damage: 8, radius: 7, flying: true, axeResist: 1.0, dropsPelt: false },
-    fog_stalker: { hp: 96, speed: 56, damage: 22, radius: 11, flying: false, axeResist: 0.5, dropsPelt: true },
+    shadow_wolf: { hp: 36, speed: 94, damage: 12, radius: 8, flying: false, ranged: false, isBoss: false, axeResist: 1.0, dropsPelt: 1 },
+    ash_alpha: { hp: 68, speed: 82, damage: 18, radius: 10, flying: false, ranged: false, isBoss: false, axeResist: 1.0, dropsPelt: 1 },
+    ember_bat: { hp: 20, speed: 134, damage: 8, radius: 7, flying: true, ranged: false, isBoss: false, axeResist: 1.0, dropsPelt: 0 },
+    fog_stalker: { hp: 96, speed: 56, damage: 22, radius: 11, flying: false, ranged: false, isBoss: false, axeResist: 0.5, dropsPelt: 1 },
+    ash_spitter: { hp: 42, speed: 74, damage: 10, radius: 9, flying: false, ranged: true, isBoss: false, axeResist: 1.5, dropsPelt: 1 },
+    ash_lord: { hp: 240, speed: 68, damage: 26, radius: 15, flying: false, ranged: false, isBoss: true, axeResist: 1.0, dropsPelt: 3 },
   };
   const cfg = specs[kind] ?? specs.shadow_wolf;
   return {
@@ -33,9 +36,11 @@ function createWolf(world, kind, x, y) {
     speed: cfg.speed,
     damage: cfg.damage,
     flying: cfg.flying,
+    ranged: cfg.ranged,
+    isBoss: cfg.isBoss,
     axeResist: cfg.axeResist,
     dropsPelt: cfg.dropsPelt,
-    state: 'stalk', // 'stalk' | 'telegraph' | 'lunge' | 'flee' | 'retreat'
+    state: 'stalk', // 'stalk' | 'telegraph' | 'windup' | 'lunge' | 'flee' | 'retreat'
     stateTimer: 1.2 + world.rng() * 1.4,
     attackCooldown: 0,
     burningTimer: 0,
@@ -48,7 +53,25 @@ function createWolf(world, kind, x, y) {
   };
 }
 
+export function spawnEnemyOfKind(world, manager, kind, x, y, audio = null) {
+  const enemy = createWolf(world, kind, x, y);
+  manager.wolves.push(enemy);
+  if (kind === 'fog_stalker' && audio) playSound(audio, 'stalkerGroan');
+  if (kind === 'ember_bat' && audio) playSound(audio, 'batScreech');
+  if (kind === 'ash_lord' && audio) playSound(audio, 'bossRoar');
+  return enemy;
+}
+
 export function spawnNightWave(world, manager, audio = null) {
+  if (world.day === 5 && world.phase === 'night' && !manager.bossSpawnedForNight) {
+    manager.bossSpawnedForNight = true;
+    const bx = world.campfire.x + (world.rng() < 0.5 ? -210 : 210);
+    const by = Math.max(48, world.campfire.y - 140);
+    spawnEnemyOfKind(world, manager, 'ash_lord', bx, by, audio);
+    addPopup(world, 'ASH CHIEFTAIN RISES!', world.campfire.x, world.campfire.y - 28, '#ff922b');
+    return;
+  }
+
   const targetMax = Math.min(12, 4 + world.day * 2);
   if (manager.wolves.length >= targetMax) return;
 
@@ -63,18 +86,19 @@ export function spawnNightWave(world, manager, audio = null) {
 
   let kind = 'shadow_wolf';
   const stalkersAlive = manager.wolves.filter((w) => w.kind === 'fog_stalker').length;
+  const spittersAlive = manager.wolves.filter((w) => w.kind === 'ash_spitter').length;
   if (world.weather.kind === 'fog' && world.phase === 'night' && stalkersAlive < 2 && manager.waveCountForNight % 2 === 1) {
     kind = 'fog_stalker';
-    if (audio) playSound(audio, 'stalkerGroan');
-  } else if (world.day >= 2 && world.phase === 'night' && world.rng() < 0.44) {
+  } else if (world.day >= 3 && world.phase === 'night' && spittersAlive < 2 && world.rng() < 0.38) {
+    kind = 'ash_spitter';
+  } else if (world.day >= 2 && world.phase === 'night' && world.rng() < 0.42) {
     kind = 'ember_bat';
-    if (audio) playSound(audio, 'batScreech');
   } else {
     const alphaChance = world.day >= 2 ? Math.min(0.45, 0.18 + (world.day - 2) * 0.1) : 0.12;
     if (world.rng() < alphaChance && manager.waveCountForNight >= 2) kind = 'ash_alpha';
   }
 
-  manager.wolves.push(createWolf(world, kind, x, y));
+  spawnEnemyOfKind(world, manager, kind, x, y, audio);
   manager.waveCountForNight += 1;
 }
 
@@ -82,10 +106,14 @@ export function hitEnemy(world, wolf, damage, knockX, knockY, ignite, audio, dam
   if (wolf.hp <= 0) return;
 
   let actualDamage = damage;
-  if (damageType === 'axe' && wolf.axeResist < 1) {
+  if (damageType === 'axe' && wolf.axeResist !== 1) {
     actualDamage = Math.max(1, Math.round(damage * wolf.axeResist));
-    addPopup(world, `-${actualDamage} RESIST`, wolf.x, wolf.y - 16, '#9be7d8');
-    playSound(audio, 'resist');
+    if (wolf.axeResist < 1) {
+      addPopup(world, `-${actualDamage} RESIST`, wolf.x, wolf.y - 16, '#9be7d8');
+      playSound(audio, 'resist');
+    } else {
+      addPopup(world, `-${actualDamage} CRIT!`, wolf.x, wolf.y - 16, '#ffe066');
+    }
   } else if (ignite && wolf.kind === 'fog_stalker') {
     actualDamage += 8;
   }
@@ -93,36 +121,47 @@ export function hitEnemy(world, wolf, damage, knockX, knockY, ignite, audio, dam
   wolf.hp -= actualDamage;
   wolf.hitFlash = 0.22;
   if (wolf.rootedTimer <= 0) {
-    wolf.vx += knockX;
-    wolf.vy += knockY;
+    const kScale = wolf.isBoss ? 0.35 : 1.0;
+    wolf.vx += knockX * kScale;
+    wolf.vy += knockY * kScale;
   }
 
   if (ignite) {
     wolf.burningTimer = 2.6;
-    if (wolf.rootedTimer <= 0) {
+    if (wolf.rootedTimer <= 0 && !wolf.isBoss) {
       wolf.state = 'flee';
       wolf.stateTimer = 3.0;
     }
     world.stats.wolvesRepelled += 1;
-    addPopup(world, 'REPELLED!', wolf.x, wolf.y - 16, '#ffd166');
+    addPopup(world, wolf.isBoss ? `-${actualDamage} BURN!` : 'REPELLED!', wolf.x, wolf.y - 16, '#ffd166');
     playSound(audio, 'wolfRepel');
-  } else if (!(damageType === 'axe' && wolf.axeResist < 1) && damageType !== 'trap') {
+  } else if (!(damageType === 'axe' && wolf.axeResist !== 1) && damageType !== 'trap') {
     addPopup(world, `-${actualDamage}`, wolf.x, wolf.y - 14, '#ffa8a8');
   }
   spawnParticles(world, wolf.x, wolf.y - 2, ignite ? '#ff922b' : '#b197fc', 7, 56, ignite);
 
   if (wolf.hp <= 0) {
     world.stats.wolvesSlain += 1;
-    if (wolf.dropsPelt) {
-      spawnPickup(world, 'pelt', wolf.x, wolf.y, 1);
+    if (wolf.isBoss) world.stats.bossesSlain += 1;
+    if (wolf.dropsPelt > 0) {
+      for (let p = 0; p < wolf.dropsPelt; p++) {
+        spawnPickup(world, 'pelt', wolf.x + (p - 1) * 6, wolf.y, 1);
+      }
     }
-    spawnParticles(world, wolf.x, wolf.y, '#5f3dc4', 14, 78, false);
-    const slayText = wolf.kind === 'fog_stalker'
-      ? 'Stalker Banished!'
-      : wolf.kind === 'ember_bat'
-        ? 'Bat Down!'
-        : 'Wolf Banished';
-    addPopup(world, slayText, wolf.x, wolf.y - 18, '#d0bfff');
+    if (wolf.kind === 'ash_spitter' || wolf.isBoss) {
+      spawnPickup(world, 'ember_shard', wolf.x, wolf.y + 4, 1);
+    }
+    spawnParticles(world, wolf.x, wolf.y, wolf.isBoss ? '#ff7b29' : '#5f3dc4', wolf.isBoss ? 24 : 14, 78, wolf.isBoss);
+    const slayText = wolf.isBoss
+      ? 'CHIEFTAIN SLAIN! +3 PELT'
+      : wolf.kind === 'fog_stalker'
+        ? 'Stalker Banished!'
+        : wolf.kind === 'ember_bat'
+          ? 'Bat Down!'
+          : wolf.kind === 'ash_spitter'
+            ? 'Spitter Down!'
+            : 'Wolf Banished';
+    addPopup(world, slayText, wolf.x, wolf.y - 18, wolf.isBoss ? '#ffe066' : '#d0bfff');
     playSound(audio, 'killHeavy');
     if (onKill) onKill(wolf);
   }
@@ -159,7 +198,48 @@ export function clearEnemiesAtDawn(world, manager, audio) {
     }
   }
   manager.waveCountForNight = 0;
+  manager.bossSpawnedForNight = false;
   if (any) playSound(audio, 'dawn');
+}
+
+export function updateProjectiles(world, player, dt, audio, onDamagePlayer) {
+  for (let i = world.projectiles.length - 1; i >= 0; i--) {
+    const proj = world.projectiles[i];
+    proj.life -= dt;
+    proj.x += proj.vx * dt;
+    proj.y += proj.vy * dt;
+    if (world.rng() < dt * 22) {
+      spawnParticles(world, proj.x, proj.y, '#ff922b', 1, 18, true);
+    }
+
+    if (proj.life <= 0 || proj.x < 8 || proj.y < 8 || proj.x > world.width - 8 || proj.y > world.height - 8) {
+      world.projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (Math.hypot(proj.x - player.x, proj.y - player.y) < proj.radius + player.radius) {
+      if (onDamagePlayer) {
+        onDamagePlayer(world, player, proj.damage, proj.x, proj.y, audio);
+      }
+      spawnParticles(world, proj.x, proj.y, '#ff6b2c', 8, 52, true);
+      world.projectiles.splice(i, 1);
+      continue;
+    }
+
+    let hitWall = false;
+    for (const s of world.structures) {
+      if (s.hp > 0 && (s.kind === 'wooden_spikes' || s.kind === 'workbench' || s.kind === 'beacon')) {
+        if (Math.hypot(proj.x - s.x, proj.y - s.y) < proj.radius + 10) {
+          s.hp = Math.max(0, s.hp - 6);
+          s.flash = 0.2;
+          spawnParticles(world, proj.x, proj.y, '#ff922b', 6, 40, true);
+          hitWall = true;
+          break;
+        }
+      }
+    }
+    if (hitWall) world.projectiles.splice(i, 1);
+  }
 }
 
 export function updateEnemies(world, player, manager, dt, audio, onDamagePlayer, onKill = null) {
@@ -252,6 +332,46 @@ export function updateEnemies(world, player, manager, dt, audio, onDamagePlayer,
       const sway = Math.sin(wolf.sinePhase) * 0.72;
       desiredVx = (fx - fy * sway) * wolf.speed;
       desiredVy = (fy + fx * sway) * wolf.speed;
+    } else if (wolf.ranged && wolf.state === 'windup') {
+      wolf.stateTimer -= dt;
+      desiredVx = 0;
+      desiredVy = 0;
+      wolf.facingX = dxPlayer >= 0 ? 1 : -1;
+      if (wolf.stateTimer <= 0) {
+        const len = Math.max(1, distPlayer);
+        world.projectiles.push({
+          id: world.nextEntityId++,
+          kind: 'ember_bolt',
+          x: wolf.x,
+          y: wolf.y - 3,
+          vx: (dxPlayer / len) * 190,
+          vy: (dyPlayer / len) * 190,
+          radius: 5,
+          damage: 11,
+          life: 2.2,
+        });
+        spawnParticles(world, wolf.x, wolf.y - 3, '#ff922b', 6, 45, true);
+        playSound(audio, 'spit');
+        wolf.state = 'stalk';
+        wolf.stateTimer = 1.8 + world.rng() * 0.7;
+      }
+    } else if (wolf.ranged) {
+      wolf.stateTimer -= dt;
+      const len = Math.max(1, distPlayer);
+      if (distPlayer < 95) {
+        desiredVx = (-dxPlayer / len) * wolf.speed * 0.9;
+        desiredVy = (-dyPlayer / len) * wolf.speed * 0.9;
+      } else if (distPlayer > 158) {
+        desiredVx = (dxPlayer / len) * wolf.speed;
+        desiredVy = (dyPlayer / len) * wolf.speed;
+      } else {
+        desiredVx = (-dyPlayer / len) * wolf.orbitDir * wolf.speed * 0.55;
+        desiredVy = (dxPlayer / len) * wolf.orbitDir * wolf.speed * 0.55;
+      }
+      if (wolf.stateTimer <= 0 && distPlayer <= 215) {
+        wolf.state = 'windup';
+        wolf.stateTimer = 0.55;
+      }
     } else if (wolf.state === 'telegraph') {
       wolf.stateTimer -= dt;
       desiredVx = 0;
@@ -259,19 +379,19 @@ export function updateEnemies(world, player, manager, dt, audio, onDamagePlayer,
       wolf.facingX = dxPlayer >= 0 ? 1 : -1;
       if (wolf.stateTimer <= 0) {
         wolf.state = 'lunge';
-        wolf.stateTimer = 1.12;
+        wolf.stateTimer = wolf.isBoss ? 1.35 : 1.12;
       }
     } else if (wolf.state === 'stalk') {
       wolf.stateTimer -= dt;
       const safeBoundary = Math.max(76, world.campfire.radius * 0.78);
-      if (distPlayer < 130 && lightScore < 0.42) {
+      if (distPlayer < 130 && (lightScore < 0.42 || wolf.isBoss)) {
         wolf.state = 'telegraph';
-        wolf.stateTimer = 0.42;
-        playSound(audio, 'wolfGrowl');
-      } else if (distCamp > safeBoundary + 28) {
+        wolf.stateTimer = wolf.isBoss ? 0.55 : 0.42;
+        playSound(audio, wolf.isBoss ? 'bossRoar' : 'wolfGrowl');
+      } else if (distCamp > safeBoundary + 28 || wolf.isBoss) {
         const len = Math.max(1, distCamp);
-        desiredVx = (-dxCamp / len) * wolf.speed * 0.78;
-        desiredVy = (-dyCamp / len) * wolf.speed * 0.78;
+        desiredVx = wolf.isBoss ? (dxPlayer / Math.max(1, distPlayer)) * wolf.speed * 0.9 : (-dxCamp / len) * wolf.speed * 0.78;
+        desiredVy = wolf.isBoss ? (dyPlayer / Math.max(1, distPlayer)) * wolf.speed * 0.9 : (-dyCamp / len) * wolf.speed * 0.78;
       } else {
         // Prowl around the outer edge of firelight
         const len = Math.max(1, distCamp);

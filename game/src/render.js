@@ -4,6 +4,8 @@ import { CRAFT_RECIPES, canCraftRecipe, getCampfireUpgradeCost, validatePlacemen
 import { HOTBAR_SLOTS } from './player.js';
 import { getLightSources } from './world.js';
 import { getWeatherModifiers } from './weather.js';
+import { getBiomeAt } from './biome.js';
+import { getBeaconQuestStatus, MAX_NIGHTS } from './quest.js';
 
 const WORLD_SCALE = 2;
 
@@ -18,8 +20,9 @@ function makeSprite(w, h, drawFn) {
 }
 
 function drawPixelGrid(ctx, rows, palette, ox = 0, oy = 0) {
-  for (let y = 0; y < rows.length; y++) {
-    const row = rows[y];
+  const list = typeof rows === 'string' ? rows.split('|') : rows;
+  for (let y = 0; y < list.length; y++) {
+    const row = list[y];
     for (let x = 0; x < row.length; x++) {
       const ch = row[x];
       if (ch === '.' || !palette[ch]) continue;
@@ -46,523 +49,235 @@ export function buildPixelSprites() {
     l: '#3b2820', // dark boots
   };
   sprites.keeperIdle = makeSprite(16, 18, (ctx) => {
-    drawPixelGrid(ctx, [
-      '......kkkk......',
-      '.....kHHHHk.....',
-      '....kHHhhhHk....',
-      '....kHhssshk....',
-      '....kHseseek....',
-      '....kHssssHk....',
-      '.....kCCCCk.....',
-      '....kcccccck....',
-      '...kdhhhhhhdk...',
-      '...kdhhbbhhdk...',
-      '...kdhhhhhhdk...',
-      '....kddddddk....',
-      '....kddkkddk....',
-      '.....kb..bk.....',
-      '.....kl..lk.....',
-      '.....kk..kk.....',
-    ], keeperPal, 0, 1);
+    drawPixelGrid(ctx, '......kkkk......|.....kHHHHk.....|....kHHhhhHk....|....kHhssshk....|....kHseseek....|....kHssssHk....|.....kCCCCk.....|....kcccccck....|...kdhhhhhhdk...|...kdhhbbhhdk...|...kdhhhhhhdk...|....kddddddk....|....kddkkddk....|.....kb..bk.....|.....kl..lk.....|.....kk..kk.....', keeperPal, 0, 1);
   });
 
   sprites.keeperWalk = makeSprite(16, 18, (ctx) => {
-    drawPixelGrid(ctx, [
-      '......kkkk......',
-      '.....kHHHHk.....',
-      '....kHHhhhHk....',
-      '....kHhssshk....',
-      '....kHseseek....',
-      '....kHssssHk....',
-      '.....kCCCCk.....',
-      '....kcccccck....',
-      '...kdhhhhhhdk...',
-      '...kdhhbbhhdk...',
-      '...kdhhhhhhdk...',
-      '....kddddddk....',
-      '....kddkkddk....',
-      '....kb....bk....',
-      '....kl....lk....',
-      '....kk....kk....',
-    ], keeperPal, 0, 1);
+    drawPixelGrid(ctx, '......kkkk......|.....kHHHHk.....|....kHHhhhHk....|....kHhssshk....|....kHseseek....|....kHssssHk....|.....kCCCCk.....|....kcccccck....|...kdhhhhhhdk...|...kdhhbbhhdk...|...kdhhhhhhdk...|....kddddddk....|....kddkkddk....|....kb....bk....|....kl....lk....|....kk....kk....', keeperPal, 0, 1);
   });
 
   // Pine Tree (24x28)
-  const treePal = {
-    k: '#13171d',
-    t: '#5a3d28',
-    T: '#785337',
-    d: '#1d4030',
-    m: '#2c5c3e',
-    l: '#46824e',
-    h: '#6ba85a',
-  };
+  const treePal = { k: '#13171d', t: '#5a3d28', T: '#785337', d: '#1d4030', m: '#2c5c3e', l: '#46824e', h: '#6ba85a' };
   sprites.tree = makeSprite(24, 28, (ctx) => {
-    drawPixelGrid(ctx, [
-      '...........kk...........',
-      '..........khhk..........',
-      '.........khllhk.........',
-      '........khlmmllk........',
-      '........kmmmmmmdk.......',
-      '.......khllmmmdk........',
-      '......khlllmmmmdk.......',
-      '.....khlmmmmmmmddk......',
-      '....kmmmmmmdddddk.......',
-      '.....khllmmmmmddk.......',
-      '....khlllmmmmmmmdk......',
-      '...khlmmmmmmmmmdddk.....',
-      '..kmmmmmmdddddddk.......',
-      '....khllmmmmmmmddk......',
-      '...khlllmmmmmmmmmdk.....',
-      '..khlmmmmmmmmmmmdddk....',
-      '.kmmmmdddddddddddddk....',
-      '..kkkkkkkkkTTkkkkkkkk...',
-      '..........kTTk..........',
-      '..........kTtk..........',
-      '..........kTtk..........',
-      '..........kttk..........',
-      '.........kTtttk.........',
-      '.........kkkkkk.........',
-    ], treePal, 0, 2);
+    drawPixelGrid(ctx, '...........kk...........|..........khhk..........|.........khllhk.........|........khlmmllk........|........kmmmmmmdk.......|.......khllmmmdk........|......khlllmmmmdk.......|.....khlmmmmmmmddk......|....kmmmmmmdddddk.......|.....khllmmmmmddk.......|....khlllmmmmmmmdk......|...khlmmmmmmmmmdddk.....|..kmmmmmmdddddddk.......|....khllmmmmmmmddk......|...khlllmmmmmmmmmdk.....|..khlmmmmmmmmmmmdddk....|.kmmmmdddddddddddddk....|..kkkkkkkkkTTkkkkkkkk...|..........kTTk..........|..........kTtk..........|..........kTtk..........|..........kttk..........|.........kTtttk.........|.........kkkkkk.........', treePal, 0, 2);
   });
 
   // Berry Bush (18x16)
-  const bushPal = {
-    k: '#13171d',
-    d: '#244d33',
-    m: '#377043',
-    l: '#569c55',
-    r: '#e63956',
-    R: '#ff8fa3',
-  };
+  const bushPal = { k: '#13171d', d: '#244d33', m: '#377043', l: '#569c55', r: '#e63956', R: '#ff8fa3' };
   sprites.bushFull = makeSprite(18, 16, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.....kkkkkkk......',
-      '...kklllllllkk....',
-      '..klllmllmmlmlk...',
-      '.kllRrlmmmrRmmlk..',
-      '.kmrrlmmmmrrlmdk..',
-      'klmmmmllmmmmllmdk.',
-      'kmmmmlrRlmmlrRlmdk',
-      'kmmmmlrrlmmlrrlmdk',
-      'kdmmdmmmmmmmmmmddk',
-      '.kddmmmmRrmmmmddk.',
-      '.kdddddmmrrdddddk.',
-      '..kddddddddddddk..',
-      '...kkkkkkkkkkkk...',
-    ], bushPal, 0, 2);
+    drawPixelGrid(ctx, '.....kkkkkkk......|...kklllllllkk....|..klllmllmmlmlk...|.kllRrlmmmrRmmlk..|.kmrrlmmmmrrlmdk..|klmmmmllmmmmllmdk.|kmmmmlrRlmmlrRlmdk|kmmmmlrrlmmlrrlmdk|kdmmdmmmmmmmmmmddk|.kddmmmmRrmmmmddk.|.kdddddmmrrdddddk.|..kddddddddddddk..|...kkkkkkkkkkkk...', bushPal, 0, 2);
   });
   sprites.bushEmpty = makeSprite(18, 16, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.....kkkkkkk......',
-      '...kkmmmmmmmkk....',
-      '..kmmmdmmddmdmk...',
-      '.kmmmdmddmmdmmdk..',
-      '.kmddmddddmddmdk..',
-      'kdmddddddddddmdkk.',
-      'kdddddddddddddddk.',
-      '.kdddddddddddddk..',
-      '..kdddddddddddk...',
-      '...kkkkkkkkkkk....',
-    ], bushPal, 0, 4);
+    drawPixelGrid(ctx, '.....kkkkkkk......|...kkmmmmmmmkk....|..kmmmdmmddmdmk...|.kmmmdmddmmdmmdk..|.kmddmddddmddmdk..|kdmddddddddddmdkk.|kdddddddddddddddk.|.kdddddddddddddk..|..kdddddddddddk...|...kkkkkkkkkkk....', bushPal, 0, 4);
   });
 
   // Granite Boulder (20x18)
-  const rockPal = {
-    k: '#181822',
-    h: '#c0cbdc',
-    m: '#8b9bb4',
-    d: '#5a6988',
-    s: '#3a4466',
-  };
+  const rockPal = { k: '#181822', h: '#c0cbdc', m: '#8b9bb4', d: '#5a6988', s: '#3a4466' };
   sprites.rock = makeSprite(20, 18, (ctx) => {
-    drawPixelGrid(ctx, [
-      '......kkkkkkk.......',
-      '....kkhhhhhhhkk.....',
-      '...khhhhmmmmmmmk....',
-      '..khhmmmmmmmmddmk...',
-      '.khhmmmmmmddddddmk..',
-      '.khmmmdddddddddssk..',
-      'kmmmmdddddsssssssk..',
-      'kmddddddsssssssssk..',
-      'kddsssssssssssssk...',
-      '.ksssssssssssssk....',
-      '..kkkkkkkkkkkkk.....',
-    ], rockPal, 0, 5);
+    drawPixelGrid(ctx, '......kkkkkkk.......|....kkhhhhhhhkk.....|...khhhhmmmmmmmk....|..khhmmmmmmmmddmk...|.khhmmmmmmddddddmk..|.khmmmdddddddddssk..|kmmmmdddddsssssssk..|kmddddddsssssssssk..|kddsssssssssssssk...|.ksssssssssssssk....|..kkkkkkkkkkkkk.....', rockPal, 0, 5);
   });
 
   // Campfire base tiers (24x22)
-  const fireBasePal = {
-    k: '#14101d',
-    w: '#6e472b',
-    W: '#96633c',
-    a: '#2c2533',
-    s: '#7e8ba3',
-    S: '#b5c2d6',
-    d: '#4f5a70',
-    g: '#ff922b',
-    G: '#ffd166',
-  };
+  const fireBasePal = { k: '#14101d', w: '#6e472b', W: '#96633c', a: '#2c2533', s: '#7e8ba3', S: '#b5c2d6', d: '#4f5a70', g: '#ff922b', G: '#ffd166' };
   sprites.campfireT1 = makeSprite(24, 22, (ctx) => {
-    drawPixelGrid(ctx, [
-      '........kkkkkk........',
-      '......kksssssskk......',
-      '.....ksSaaaaaaaSdk....',
-      '....ksaaWwwwwWaaSdk...',
-      '...kssawWwwwwWwaassk..',
-      '...kddaaaaaaaaaaaddk..',
-      '....kdddddddddddddk...',
-      '.....kkkkkkkkkkkkk....',
-    ], fireBasePal, 1, 11);
+    drawPixelGrid(ctx, '........kkkkkk........|......kksssssskk......|.....ksSaaaaaaaSdk....|....ksaaWwwwwWaaSdk...|...kssawWwwwwWwaassk..|...kddaaaaaaaaaaaddk..|....kdddddddddddddk...|.....kkkkkkkkkkkkk....', fireBasePal, 1, 11);
   });
   sprites.campfireT2 = makeSprite(24, 22, (ctx) => {
-    drawPixelGrid(ctx, [
-      '......kkkkkkkkkk......',
-      '....kkSSssssssSSkk....',
-      '...kSSssaaaaaaassSk...',
-      '..kSsaWwwwwwwwwwWaSk..',
-      '..kssawwaaaaaaawassk..',
-      '..kddaaaaWwwwWaaaadk..',
-      '...kddssaaaaaaaasdk...',
-      '....kkddddddddddkk....',
-      '......kkkkkkkkkk......',
-    ], fireBasePal, 1, 10);
+    drawPixelGrid(ctx, '......kkkkkkkkkk......|....kkSSssssssSSkk....|...kSSssaaaaaaassSk...|..kSsaWwwwwwwwwwWaSk..|..kssawwaaaaaaawassk..|..kddaaaaWwwwWaaaadk..|...kddssaaaaaaaasdk...|....kkddddddddddkk....|......kkkkkkkkkk......', fireBasePal, 1, 10);
   });
   sprites.campfireT3 = makeSprite(24, 22, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.....kkkkkkkkkkkk.....',
-      '...kkSSGgssssgGSSkk...',
-      '..kSSsGaaaaaaaaGsSSk..',
-      '.kSsaaWwwwwwwwwWaaSSk.',
-      '.kSgaawwwwwwwwwWaagSk.',
-      '.kddaagaaaaaaaaagaddk.',
-      '..kddssGgssssgGssddk..',
-      '...kkddddddddddddkk...',
-      '.....kkkkkkkkkkkk.....',
-    ], fireBasePal, 1, 10);
+    drawPixelGrid(ctx, '.....kkkkkkkkkkkk.....|...kkSSGgssssgGSSkk...|..kSSsGaaaaaaaaGsSSk..|.kSsaaWwwwwwwwwWaaSSk.|.kSgaawwwwwwwwwWaagSk.|.kddaagaaaaaaaaagaddk.|..kddssGgssssgGssddk..|...kkddddddddddddkk...|.....kkkkkkkkkkkk.....', fireBasePal, 1, 10);
   });
 
   // Standing Torch (12x20)
   sprites.standingTorch = makeSprite(12, 20, (ctx) => {
-    drawPixelGrid(ctx, [
-      '....kkkk....',
-      '...kssssk...',
-      '...kwwwwk...',
-      '....kwwk....',
-      '....kwwk....',
-      '....kwwk....',
-      '....kwwk....',
-      '....kwwk....',
-      '....kkkk....',
-    ], { k: '#14101d', s: '#5c6b82', w: '#7c5333' }, 0, 9);
+    drawPixelGrid(ctx, '....kkkk....|...kssssk...|...kwwwwk...|....kwwk....|....kwwk....|....kwwk....|....kwwk....|....kwwk....|....kkkk....', { k: '#14101d', s: '#5c6b82', w: '#7c5333' }, 0, 9);
   });
 
   // Wooden Spikes (20x18)
   sprites.spikes = makeSprite(20, 18, (ctx) => {
-    drawPixelGrid(ctx, [
-      '....kk......kk....',
-      '...kllk....kllk...',
-      '...klwk....klwk...',
-      '..kllwk....klwdk..',
-      '..klwwk.kk.kwwdk..',
-      '.kllwwkkllkkwwddk.',
-      '.klwwwklwwlkwwddk.',
-      '.kwwwwklwwlkwwwdk.',
-      'kkbbbbkwwwwkbbbdkk',
-      'kddddddwwwwdddddk.',
-      '.kkkkkkkkkkkkkkkk.',
-    ], { k: '#14101d', l: '#e2b679', w: '#b07b48', d: '#6e472b', b: '#4a3121' }, 1, 5);
+    drawPixelGrid(ctx, '....kk......kk....|...kllk....kllk...|...klwk....klwk...|..kllwk....klwdk..|..klwwk.kk.kwwdk..|.kllwwkkllkkwwddk.|.klwwwklwwlkwwddk.|.kwwwwklwwlkwwwdk.|kkbbbbkwwwwkbbbdkk|kddddddwwwwdddddk.|.kkkkkkkkkkkkkkkk.', { k: '#14101d', l: '#e2b679', w: '#b07b48', d: '#6e472b', b: '#4a3121' }, 1, 5);
   });
 
   // Shadow Wolf (22x16) & Ash Alpha (24x18)
-  const wolfPal = {
-    k: '#090810',
-    d: '#1b182b',
-    m: '#2c2845',
-    h: '#443f66',
-    e: '#ff3b4e',
-    E: '#ffd166',
-  };
+  const wolfPal = { k: '#090810', d: '#1b182b', m: '#2c2845', h: '#443f66', e: '#ff3b4e', E: '#ffd166' };
   sprites.wolfA = makeSprite(22, 16, (ctx) => {
-    drawPixelGrid(ctx, [
-      '...........kk..kk....',
-      '..........kmmkkmmk...',
-      '....kkkkkkmmmmmmmk...',
-      '..kkmmmmmmmmmmmmmhk..',
-      '.kddmmmmmmmmmmmeEmk..',
-      'kddmmmmmmmmmmmmmmmk..',
-      'kdmmmmmmmmmmdddddk...',
-      '.kkdmmddddmmkkkkk....',
-      '..kdkdk..kdkdk.......',
-      '.kdk.dk..kdk.dk......',
-      '.kk..kk..kk..kk......',
-    ], wolfPal, 0, 3);
+    drawPixelGrid(ctx, '...........kk..kk....|..........kmmkkmmk...|....kkkkkkmmmmmmmk...|..kkmmmmmmmmmmmmmhk..|.kddmmmmmmmmmmmeEmk..|kddmmmmmmmmmmmmmmmk..|kdmmmmmmmmmmdddddk...|.kkdmmddddmmkkkkk....|..kdkdk..kdkdk.......|.kdk.dk..kdk.dk......|.kk..kk..kk..kk......', wolfPal, 0, 3);
   });
   sprites.wolfB = makeSprite(22, 16, (ctx) => {
-    drawPixelGrid(ctx, [
-      '...........kk..kk....',
-      '..........kmmkkmmk...',
-      '....kkkkkkmmmmmmmk...',
-      '..kkmmmmmmmmmmmmmhk..',
-      '.kddmmmmmmmmmmmeEmk..',
-      'kddmmmmmmmmmmmmmmmk..',
-      'kdmmmmmmmmmmdddddk...',
-      '.kkdmmddddmmkkkkk....',
-      '...kdkdk.kdkdk.......',
-      '..kdk..dk..kdk.......',
-      '..kk...kk...kk.......',
-    ], wolfPal, 0, 3);
+    drawPixelGrid(ctx, '...........kk..kk....|..........kmmkkmmk...|....kkkkkkmmmmmmmk...|..kkmmmmmmmmmmmmmhk..|.kddmmmmmmmmmmmeEmk..|kddmmmmmmmmmmmmmmmk..|kdmmmmmmmmmmdddddk...|.kkdmmddddmmkkkkk....|...kdkdk.kdkdk.......|..kdk..dk..kdk.......|..kk...kk...kk.......', wolfPal, 0, 3);
   });
 
-  const alphaPal = {
-    k: '#090810',
-    d: '#242038',
-    m: '#3d375c',
-    h: '#c8c4dc',
-    e: '#38d9ff',
-    E: '#e7f9ff',
-  };
+  const alphaPal = { k: '#090810', d: '#242038', m: '#3d375c', h: '#c8c4dc', e: '#38d9ff', E: '#e7f9ff' };
   sprites.alphaWolf = makeSprite(24, 18, (ctx) => {
-    drawPixelGrid(ctx, [
-      '............kk..kk.....',
-      '.....kh..khkmmkkmmk....',
-      '...kkhmkhmkmmmmmmmk....',
-      '..kddmmmmmmmmmmmmmhk...',
-      '.kddmmmmmmmmmmmmmmeEk..',
-      'kddmmmmmmmmmmmmmmmmmk..',
-      'kddmmmmmmmmmmmmddddk...',
-      '.kkdmmmddddmmmkkkkk....',
-      '..kdkdk...kdkdk........',
-      '.kdk.dk...kdk.dk.......',
-      '.kk..kk...kk..kk.......',
-    ], alphaPal, 0, 4);
+    drawPixelGrid(ctx, '............kk..kk.....|.....kh..khkmmkkmmk....|...kkhmkhmkmmmmmmmk....|..kddmmmmmmmmmmmmmhk...|.kddmmmmmmmmmmmmmmeEk..|kddmmmmmmmmmmmmmmmmmk..|kddmmmmmmmmmmmmddddk...|.kkdmmmddddmmmkkkkk....|..kdkdk...kdkdk........|.kdk.dk...kdk.dk.......|.kk..kk...kk..kk.......', alphaPal, 0, 4);
   });
 
   // Workbench (22x20)
   sprites.workbench = makeSprite(22, 20, (ctx) => {
-    drawPixelGrid(ctx, [
-      '....kkkkkkkkkkkkkk....',
-      '...kWWWWWWWWWWWWWWk...',
-      '..kWWwwwwwTTwwwwwWWk..',
-      '..kWWwwHwwTTwwmmwWWk..',
-      '..kddddddddddddddddk..',
-      '...kbbk........kbbk...',
-      '...kbbkkkkkkkkkkbbk...',
-      '...kddkbbbbbbbbkddk...',
-      '...kbbk........kbbk...',
-      '...kddk........kddk...',
-      '...kkkk........kkkk...',
-    ], { k: '#14101d', W: '#d9a36a', w: '#a36f41', d: '#664023', b: '#4a3121', T: '#8c9eb5', H: '#e2ebf5', m: '#5d6c82' }, 0, 7);
+    drawPixelGrid(ctx, '....kkkkkkkkkkkkkk....|...kWWWWWWWWWWWWWWk...|..kWWwwwwwTTwwwwwWWk..|..kWWwwHwwTTwwmmwWWk..|..kddddddddddddddddk..|...kbbk........kbbk...|...kbbkkkkkkkkkkbbk...|...kddkbbbbbbbbkddk...|...kbbk........kbbk...|...kddk........kddk...|...kkkk........kkkk...', { k: '#14101d', W: '#d9a36a', w: '#a36f41', d: '#664023', b: '#4a3121', T: '#8c9eb5', H: '#e2ebf5', m: '#5d6c82' }, 0, 7);
   });
 
   // Bear Trap Open & Snapped (18x16)
   sprites.bearTrapOpen = makeSprite(18, 16, (ctx) => {
-    drawPixelGrid(ctx, [
-      '....kk......kk....',
-      '...ksskk..kkssk...',
-      '..kskksskksskksk..',
-      '.ksdk..kkkk..kdsk.',
-      '.ksdk.krrrrk.kdsk.',
-      '.ksdk..kkkk..kdsk.',
-      '..kskksskksskksk..',
-      '...ksskk..kkssk...',
-      '....kkkkkkkkkk....',
-    ], { k: '#14101d', s: '#b8c4d4', d: '#66758c', r: '#d64550' }, 0, 5);
+    drawPixelGrid(ctx, '....kk......kk....|...ksskk..kkssk...|..kskksskksskksk..|.ksdk..kkkk..kdsk.|.ksdk.krrrrk.kdsk.|.ksdk..kkkk..kdsk.|..kskksskksskksk..|...ksskk..kkssk...|....kkkkkkkkkk....', { k: '#14101d', s: '#b8c4d4', d: '#66758c', r: '#d64550' }, 0, 5);
   });
   sprites.bearTrapSnapped = makeSprite(18, 16, (ctx) => {
-    drawPixelGrid(ctx, [
-      '..................',
-      '.....kkkkkkkk.....',
-      '....ksskkkkssk....',
-      '...ksdskkkksksk...',
-      '...krrrrrrrrrrk...',
-      '....kddddddddk....',
-      '.....kkkkkkkk.....',
-    ], { k: '#14101d', s: '#d0dbe8', d: '#5d6b80', r: '#e03e52' }, 0, 6);
+    drawPixelGrid(ctx, '..................|.....kkkkkkkk.....|....ksskkkkssk....|...ksdskkkksksk...|...krrrrrrrrrrk...|....kddddddddk....|.....kkkkkkkk.....', { k: '#14101d', s: '#d0dbe8', d: '#5d6b80', r: '#e03e52' }, 0, 6);
   });
 
   // Ember Bat (18x14, 2 frames)
   const batPal = { k: '#14101d', d: '#3b1d2a', m: '#6e2c3e', f: '#ff7b29', e: '#ffd166' };
   sprites.emberBatA = makeSprite(18, 14, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.kk............kk.',
-      'kmmk..........kmmk',
-      'kmmmk..kkkk..kmmmk',
-      '.kmmmkkmddmkkmmmk.',
-      '..kdddmdeedmdddk..',
-      '...kkddmmmmddkk...',
-      '.....kkffffkk.....',
-      '.......kkkk.......',
-    ], batPal, 0, 3);
+    drawPixelGrid(ctx, '.kk............kk.|kmmk..........kmmk|kmmmk..kkkk..kmmmk|.kmmmkkmddmkkmmmk.|..kdddmdeedmdddk..|...kkddmmmmddkk...|.....kkffffkk.....|.......kkkk.......', batPal, 0, 3);
   });
   sprites.emberBatB = makeSprite(18, 14, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.......kkkk.......',
-      '.....kkmddmkk.....',
-      '....kdmdeedmdk....',
-      '..kkddmmmmmmddkk..',
-      '.kmmmkdffffdkmmmk.',
-      'kmmkk..kkkk..kkmmk',
-      '.kk............kk.',
-    ], batPal, 0, 4);
+    drawPixelGrid(ctx, '.......kkkk.......|.....kkmddmkk.....|....kdmdeedmdk....|..kkddmmmmmmddkk..|.kmmmkdffffdkmmmk.|kmmkk..kkkk..kkmmk|.kk............kk.', batPal, 0, 4);
   });
 
   // Fog Stalker (24x24, 2 frames)
   const fogPal = { k: '#090c12', d: '#1f2d38', m: '#38515e', h: '#7da1ab', e: '#74f2ce', E: '#e6fff9' };
   sprites.fogStalkerA = makeSprite(24, 24, (ctx) => {
-    drawPixelGrid(ctx, [
-      '........kkkkkk........',
-      '......kkhhhhhhkk......',
-      '.....khhmmmmmmhhk.....',
-      '....khmddkkkkddmhk....',
-      '....khdkeEkkEekdhk....',
-      '....khmddddddddmhk....',
-      '...kddmmmmmmmmmmddk...',
-      '..kddmmhhhhhhhhmmddk..',
-      '.khdmmddddddddddmmdhk.',
-      '.kdmmdmmmmmmmmmmmdmdk.',
-      '..kdkdmmddddddddmdkdk.',
-      '..kk.kdddk..kdddk..kk.',
-      '.....kddk....kddk.....',
-      '.....kddk....kddk.....',
-      '.....kkkk....kkkk.....',
-    ], fogPal, 1, 5);
+    drawPixelGrid(ctx, '........kkkkkk........|......kkhhhhhhkk......|.....khhmmmmmmhhk.....|....khmddkkkkddmhk....|....khdkeEkkEekdhk....|....khmddddddddmhk....|...kddmmmmmmmmmmddk...|..kddmmhhhhhhhhmmddk..|.khdmmddddddddddmmdhk.|.kdmmdmmmmmmmmmmmdmdk.|..kdkdmmddddddddmdkdk.|..kk.kdddk..kdddk..kk.|.....kddk....kddk.....|.....kddk....kddk.....|.....kkkk....kkkk.....', fogPal, 1, 5);
   });
   sprites.fogStalkerB = makeSprite(24, 24, (ctx) => {
-    drawPixelGrid(ctx, [
-      '........kkkkkk........',
-      '......kkhhhhhhkk......',
-      '.....khhmmmmmmhhk.....',
-      '....khmddkkkkddmhk....',
-      '....khdkeEkkEekdhk....',
-      '....khmddddddddmhk....',
-      '...kddmmmmmmmmmmddk...',
-      '..kddmmhhhhhhhhmmddk..',
-      '.khdmmddddddddddmmdhk.',
-      '.kdmmdmmmmmmmmmmmdmdk.',
-      '..kdkdmmddddddddmdkdk.',
-      '....kkdddk..kdddkk....',
-      '....kddk......kddk....',
-      '....kkkk......kkkk....',
-    ], fogPal, 1, 5);
+    drawPixelGrid(ctx, '........kkkkkk........|......kkhhhhhhkk......|.....khhmmmmmmhhk.....|....khmddkkkkddmhk....|....khdkeEkkEekdhk....|....khmddddddddmhk....|...kddmmmmmmmmmmddk...|..kddmmhhhhhhhhmmddk..|.khdmmddddddddddmmdhk.|.kdmmdmmmmmmmmmmmdmdk.|..kdkdmmddddddddmdkdk.|....kkdddk..kdddkk....|....kddk......kddk....|....kkkk......kkkk....', fogPal, 1, 5);
   });
 
   // Small item icons (12x12) for pickups & HUD
   sprites.iconWood = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '............',
-      '...kkkkkk...',
-      '..kWWWWWWk..',
-      '.kWwwwwwWck.',
-      '.kwwwwwwcck.',
-      '..kkkkkkkk..',
-      '..kWWWWWWk..',
-      '.kWwwwwwWck.',
-      '.kwwwwwwcck.',
-      '..kkkkkkkk..',
-    ], { k: '#14101d', W: '#c68b59', w: '#8c5834', c: '#e6be8a' }, 0, 1);
+    drawPixelGrid(ctx, '............|...kkkkkk...|..kWWWWWWk..|.kWwwwwwWck.|.kwwwwwwcck.|..kkkkkkkk..|..kWWWWWWk..|.kWwwwwwWck.|.kwwwwwwcck.|..kkkkkkkk..', { k: '#14101d', W: '#c68b59', w: '#8c5834', c: '#e6be8a' }, 0, 1);
   });
   sprites.iconBerry = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.....kkk....',
-      '....kgggk...',
-      '...kkkkkk...',
-      '..kRRrrRRk..',
-      '.kRrrrrrrrk.',
-      '.krrrrrrrrk.',
-      '..krrrrddk..',
-      '...kddddk...',
-      '....kkkk....',
-    ], { k: '#14101d', g: '#52b788', R: '#ff8fa3', r: '#e63956', d: '#9e1932' }, 0, 1);
+    drawPixelGrid(ctx, '.....kkk....|....kgggk...|...kkkkkk...|..kRRrrRRk..|.kRrrrrrrrk.|.krrrrrrrrk.|..krrrrddk..|...kddddk...|....kkkk....', { k: '#14101d', g: '#52b788', R: '#ff8fa3', r: '#e63956', d: '#9e1932' }, 0, 1);
   });
   sprites.iconStone = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '............',
-      '....kkkk....',
-      '..kkHHHHkk..',
-      '.kHHmmmmddk.',
-      '.kHmmmmmddk.',
-      '.kmddddddsk.',
-      '..kssssssk..',
-      '...kkkkkk...',
-    ], { k: '#14101d', H: '#d8e2ef', m: '#9ba9be', d: '#66758c', s: '#434d61' }, 0, 2);
+    drawPixelGrid(ctx, '............|....kkkk....|..kkHHHHkk..|.kHHmmmmddk.|.kHmmmmmddk.|.kmddddddsk.|..kssssssk..|...kkkkkk...', { k: '#14101d', H: '#d8e2ef', m: '#9ba9be', d: '#66758c', s: '#434d61' }, 0, 2);
   });
   sprites.iconTorch = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '.....kk.....',
-      '....kYYk....',
-      '...kYOOYk...',
-      '....kOOk....',
-      '....kssk....',
-      '....kwwk....',
-      '....kwwk....',
-      '....kwwk....',
-      '....kwwk....',
-      '.....kk.....',
-    ], { k: '#14101d', Y: '#fff3bf', O: '#ff922b', s: '#7d8ca3', w: '#8c5834' }, 0, 1);
+    drawPixelGrid(ctx, '.....kk.....|....kYYk....|...kYOOYk...|....kOOk....|....kssk....|....kwwk....|....kwwk....|....kwwk....|....kwwk....|.....kk.....', { k: '#14101d', Y: '#fff3bf', O: '#ff922b', s: '#7d8ca3', w: '#8c5834' }, 0, 1);
   });
   sprites.iconAxe = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, '......kkkk..|.....kHHmmk.|....kHHmmmk.|....kmmwwdk.|.....kkwwk..|......kwwk..|.....kwwk...|....kwwk....|...kwwk.....|...kkk......', { k: '#14101d', H: '#dee7f2', m: '#8b9bb4', w: '#9c663b', d: '#664023' }, 0, 1);
+  });
+  sprites.iconSpikes = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, '..kk....kk..|.kllk..kllk.|.klwk..klwk.|kllwk..klwdk|klwwk.kkwwdk|kwwbkkllkwdk|kbbwklwwkbdk|kddwklwwkddk|.kkkkkkkkkk.', { k: '#14101d', l: '#e6be8a', w: '#b07b48', d: '#6e472b', b: '#4a3121' }, 0, 2);
+  });
+  sprites.iconPelt = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, '...kk..kk...|..khhkkhhk..|..khmddmhk..|.khhmmmmhhk.|.khddddddhk.|.kddddddddk.|..kddkkddk..|..kk....kk..', { k: '#14101d', h: '#c5b4d9', m: '#7d6c96', d: '#483b5c' }, 0, 2);
+  });
+  sprites.iconTrap = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, '..kk....kk..|.kssk..kssk.|ksksskksskxk|ksdkrrrrkdsk|ksksskkssksk|.ksskkkkssk.|..kkkkkkkk..', { k: '#14101d', s: '#cbd5e1', d: '#64748b', r: '#e03e52', x: '#94a3b8' }, 0, 2);
+  });
+  sprites.iconCanteen = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, '....kkkk....|....kWWk....|...kkkkkk...|..kBBBBBBk..|.kBbbHHbbBk.|.kBbbbbbbBk.|.kBddddddBk.|..kBBBBBBk..|...kkkkkk...', { k: '#14101d', W: '#c68b59', B: '#4dabf7', b: '#228be6', H: '#d0ebff', d: '#1864ab' }, 0, 1);
+  });
+
+  // v3 Sprites: Charred dead tree, Iron Ore, Ember Shard node, Beacon, Ash Spitter, Boss, Iron Axe, Lantern, Bandage
+  sprites.deadTree = makeSprite(24, 28, (ctx) => {
+    drawPixelGrid(ctx, '.........kk.............|........kddk.....kk.....|.......kdmddk...kddk....|........kkmdk..kdmdk....|....kk....kmkkkdmk......|...kddk...kmmmmddk......|...kdmdkkkmmddmmk.......|....kkdmmmmmddmk........|......kkkmmddmdk........|........kmmddmdk........|........kmmddmdk........|........kmddEmdk........|........kmmddmdk........|.......kdmddddmdk.......|......kkkkkkkkkkkk......', { k: '#14101d', d: '#362a33', m: '#594854', E: '#ff7b29' }, 0, 10);
+  });
+  sprites.ironOre = makeSprite(20, 18, (ctx) => {
+    ctx.fillStyle = '#14101d';
+    ctx.fillRect(3, 5, 14, 10);
+    ctx.fillRect(5, 3, 10, 13);
+    ctx.fillStyle = '#495057';
+    ctx.fillRect(4, 6, 12, 8);
+    ctx.fillRect(6, 4, 8, 10);
+    ctx.fillStyle = '#748ffc';
+    ctx.fillRect(6, 6, 3, 4);
+    ctx.fillRect(11, 8, 3, 4);
+    ctx.fillStyle = '#a5d8ff';
+    ctx.fillRect(7, 7, 2, 2);
+    ctx.fillRect(12, 9, 2, 1);
+  });
+  sprites.emberNode = makeSprite(18, 18, (ctx) => {
+    ctx.fillStyle = '#14101d';
+    ctx.fillRect(3, 6, 12, 10);
+    ctx.fillRect(7, 2, 4, 14);
+    ctx.fillStyle = '#2b2433';
+    ctx.fillRect(4, 8, 10, 7);
+    ctx.fillStyle = '#ff7b29';
+    ctx.fillRect(8, 3, 2, 9);
+    ctx.fillRect(5, 6, 2, 6);
+    ctx.fillRect(11, 7, 2, 5);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(8, 5, 2, 4);
+  });
+  sprites.beaconUnlit = makeSprite(22, 26, (ctx) => {
+    ctx.fillStyle = '#14101d';
+    ctx.fillRect(5, 8, 12, 16);
+    ctx.fillRect(3, 18, 16, 6);
+    ctx.fillStyle = '#5c6670';
+    ctx.fillRect(6, 9, 10, 13);
+    ctx.fillRect(4, 19, 14, 4);
+    ctx.fillStyle = '#8b9bb4';
+    ctx.fillRect(7, 10, 8, 4);
+    ctx.fillStyle = '#ff922b';
+    ctx.fillRect(9, 12, 4, 2);
+  });
+  sprites.ashSpitter = makeSprite(18, 18, (ctx) => {
     drawPixelGrid(ctx, [
-      '......kkkk..',
-      '.....kHHmmk.',
-      '....kHHmmmk.',
-      '....kmmwwdk.',
-      '.....kkwwk..',
-      '......kwwk..',
+      '....kkkkkk....',
+      '...kOOooOOk...',
+      '..kOdddddddok.',
+      '..kOdkYYkdOok.',
+      '...kdddddddok.',
+      '..kkddOOddkk..',
+      '.kddddOOddddk.',
+      '..kddkkkkddk..',
+      '...kk....kk...',
+    ], { k: '#14101d', O: '#ff7b29', o: '#c95322', d: '#3d2c3e', Y: '#fff3bf' }, 2, 4);
+  });
+  sprites.ashLord = makeSprite(26, 26, (ctx) => {
+    ctx.fillStyle = '#14101d';
+    ctx.fillRect(3, 6, 20, 16);
+    ctx.fillRect(1, 2, 4, 7);
+    ctx.fillRect(21, 2, 4, 7);
+    ctx.fillStyle = '#3c2a42';
+    ctx.fillRect(5, 7, 16, 13);
+    ctx.fillStyle = '#ff922b';
+    ctx.fillRect(2, 3, 2, 4);
+    ctx.fillRect(22, 3, 2, 4);
+    ctx.fillRect(9, 12, 8, 5);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(7, 9, 3, 2);
+    ctx.fillRect(16, 9, 3, 2);
+    ctx.fillRect(11, 13, 4, 3);
+  });
+  sprites.iconIronAxe = makeSprite(12, 12, (ctx) => {
+    drawPixelGrid(ctx, [
+      '.....kkkkk..',
+      '....kIIBBmk.',
+      '...kIIBBmmk.',
+      '...kmmwwdk..',
+      '....kkwwk...',
       '.....kwwk...',
       '....kwwk....',
       '...kwwk.....',
-      '...kkk......',
-    ], { k: '#14101d', H: '#dee7f2', m: '#8b9bb4', w: '#9c663b', d: '#664023' }, 0, 1);
+      '..kwwk......',
+      '..kkk.......',
+    ], { k: '#14101d', I: '#e7f5ff', B: '#74c0fc', m: '#5c7cfa', w: '#9c663b', d: '#664023' }, 0, 1);
   });
-  sprites.iconSpikes = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '..kk....kk..',
-      '.kllk..kllk.',
-      '.klwk..klwk.',
-      'kllwk..klwdk',
-      'klwwk.kkwwdk',
-      'kwwbkkllkwdk',
-      'kbbwklwwkbdk',
-      'kddwklwwkddk',
-      '.kkkkkkkkkk.',
-    ], { k: '#14101d', l: '#e6be8a', w: '#b07b48', d: '#6e472b', b: '#4a3121' }, 0, 2);
+  sprites.iconLantern = makeSprite(12, 12, (ctx) => {
+    ctx.fillStyle = '#14101d';
+    ctx.fillRect(3, 1, 6, 10);
+    ctx.fillRect(2, 3, 8, 7);
+    ctx.fillStyle = '#e69f3a';
+    ctx.fillRect(4, 2, 4, 8);
+    ctx.fillStyle = '#fff3bf';
+    ctx.fillRect(4, 4, 4, 4);
+    ctx.fillStyle = '#ff922b';
+    ctx.fillRect(5, 5, 2, 2);
   });
-  sprites.iconPelt = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '...kk..kk...',
-      '..khhkkhhk..',
-      '..khmddmhk..',
-      '.khhmmmmhhk.',
-      '.khddddddhk.',
-      '.kddddddddk.',
-      '..kddkkddk..',
-      '..kk....kk..',
-    ], { k: '#14101d', h: '#c5b4d9', m: '#7d6c96', d: '#483b5c' }, 0, 2);
-  });
-  sprites.iconTrap = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '..kk....kk..',
-      '.kssk..kssk.',
-      'ksksskksskxk',
-      'ksdkrrrrkdsk',
-      'ksksskkssksk',
-      '.ksskkkkssk.',
-      '..kkkkkkkk..',
-    ], { k: '#14101d', s: '#cbd5e1', d: '#64748b', r: '#e03e52', x: '#94a3b8' }, 0, 2);
-  });
-  sprites.iconCanteen = makeSprite(12, 12, (ctx) => {
-    drawPixelGrid(ctx, [
-      '....kkkk....',
-      '....kWWk....',
-      '...kkkkkk...',
-      '..kBBBBBBk..',
-      '.kBbbHHbbBk.',
-      '.kBbbbbbbBk.',
-      '.kBddddddBk.',
-      '..kBBBBBBk..',
-      '...kkkkkk...',
-    ], { k: '#14101d', W: '#c68b59', B: '#4dabf7', b: '#228be6', H: '#d0ebff', d: '#1864ab' }, 0, 1);
+  sprites.iconBandage = makeSprite(12, 12, (ctx) => {
+    ctx.fillStyle = '#14101d';
+    ctx.fillRect(2, 2, 8, 8);
+    ctx.fillStyle = '#f8f9fa';
+    ctx.fillRect(3, 3, 6, 6);
+    ctx.fillStyle = '#ff4d6d';
+    ctx.fillRect(5, 4, 2, 4);
+    ctx.fillRect(4, 5, 4, 2);
   });
 
   return sprites;
@@ -583,6 +298,7 @@ export function createRenderer(canvas) {
       hotbarSlots: [],
       playBtn: null,
       restartBtn: null,
+      bandageBtn: null,
     },
   };
 }
@@ -633,6 +349,8 @@ export function renderWorldScene(renderer, state, now) {
       else if (tile === 1) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#365a3b' : '#335538';
       else if (tile === 2) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#70553e' : '#6c523b';
       else if (tile === 3) ctx.fillStyle = '#5c665f';
+      else if (tile === 5) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#544643' : '#4b3e3c';
+      else if (tile === 6 || tile === 7) ctx.fillStyle = (tx + ty) % 2 === 0 ? '#3f3b47' : '#383440';
       else ctx.fillStyle = ((tx + ty + Math.floor(now / 600)) % 2 === 0) ? '#2b5876' : '#316282';
 
       ctx.fillRect(px, py, ts, ts);
@@ -647,6 +365,21 @@ export function renderWorldScene(renderer, state, now) {
       } else if (tile === 2 && decor < 4) {
         ctx.fillStyle = '#856950';
         ctx.fillRect(px + 5 + decor * 3, py + 11, 3, 2);
+      } else if (tile === 5 && decor < 4) {
+        ctx.fillStyle = '#6b5954';
+        ctx.fillRect(px + 4 + decor * 4, py + 9, 3, 2);
+      } else if (tile === 6 && decor < 4) {
+        ctx.fillStyle = '#534d5e';
+        ctx.fillRect(px + 5 + decor * 4, py + 13, 3, 2);
+      } else if (tile === 7) {
+        ctx.fillStyle = '#5a2214';
+        ctx.fillRect(px + 3, py + 9, 6, 3);
+        ctx.fillRect(px + 8, py + 11, 7, 3);
+        ctx.fillRect(px + 14, py + 13, 6, 3);
+        ctx.fillStyle = Math.floor(now / 360 + tx) % 2 === 0 ? '#e85d22' : '#ff922b';
+        ctx.fillRect(px + 4, py + 10, 4, 1);
+        ctx.fillRect(px + 9, py + 12, 5, 1);
+        ctx.fillRect(px + 15, py + 14, 4, 1);
       } else if (tile === 4) {
         if (decor < 6) {
           ctx.fillStyle = '#73cbe6';
@@ -686,12 +419,12 @@ export function renderWorldScene(renderer, state, now) {
     ctx.restore();
   }
 
-  // Placement ghost preview for spikes, bear trap, and workbench
+  // Placement ghost preview for spikes, bear trap, workbench, and beacon
   const activeSlot = HOTBAR_SLOTS[player.activeSlot];
   const previewKind = state.mode !== 'playing'
     ? null
-    : player.pendingBuild === 'workbench'
-      ? 'workbench'
+    : player.pendingBuild === 'workbench' || player.pendingBuild === 'beacon'
+      ? player.pendingBuild
       : activeSlot && activeSlot.id === 'spikes' && player.inventory.spikes > 0
         ? 'wooden_spikes'
         : activeSlot && activeSlot.id === 'trap' && (player.inventory.trap ?? 0) > 0
@@ -704,11 +437,13 @@ export function renderWorldScene(renderer, state, now) {
     ctx.fillStyle = check.ok ? 'rgba(130, 235, 145, 0.35)' : 'rgba(255, 90, 90, 0.35)';
     ctx.fillRect(htx * ts, hty * ts, ts, ts);
     ctx.globalAlpha = 0.75;
-    const prevSpr = previewKind === 'workbench'
-      ? sprites.workbench
-      : previewKind === 'bear_trap'
-        ? sprites.bearTrapOpen
-        : sprites.spikes;
+    const prevSpr = previewKind === 'beacon'
+      ? sprites.beaconUnlit
+      : previewKind === 'workbench'
+        ? sprites.workbench
+        : previewKind === 'bear_trap'
+          ? sprites.bearTrapOpen
+          : sprites.spikes;
     ctx.drawImage(prevSpr, htx * ts + 2, hty * ts + 3);
     ctx.globalAlpha = 1;
   }
@@ -728,6 +463,12 @@ export function renderWorldScene(renderer, state, now) {
         ctx.fill();
         if (node.kind === 'tree') {
           ctx.drawImage(sprites.tree, Math.round(node.x - 12 + jx), Math.round(node.y - 21));
+        } else if (node.kind === 'dead_tree') {
+          ctx.drawImage(sprites.deadTree, Math.round(node.x - 12 + jx), Math.round(node.y - 21));
+        } else if (node.kind === 'iron_ore') {
+          ctx.drawImage(sprites.ironOre, Math.round(node.x - 10 + jx), Math.round(node.y - 10));
+        } else if (node.kind === 'ember_node') {
+          ctx.drawImage(sprites.emberNode, Math.round(node.x - 9 + jx), Math.round(node.y - 11));
         } else if (node.kind === 'bush') {
           ctx.drawImage(sprites.bushFull, Math.round(node.x - 9 + jx), Math.round(node.y - 9));
         } else {
@@ -761,6 +502,11 @@ export function renderWorldScene(renderer, state, now) {
           ctx.fillStyle = 'rgba(12, 14, 22, 0.36)';
           ctx.fillRect(Math.round(s.x - 9), Math.round(s.y + 5), 18, 4);
           ctx.drawImage(sprites.workbench, Math.round(s.x - 11), Math.round(s.y - 11));
+        } else if (s.kind === 'beacon') {
+          ctx.fillStyle = 'rgba(12, 14, 22, 0.4)';
+          ctx.fillRect(Math.round(s.x - 9), Math.round(s.y + 5), 18, 4);
+          ctx.drawImage(sprites.beaconUnlit, Math.round(s.x - 11), Math.round(s.y - 17));
+          if (s.lit) drawFlameSprite(ctx, s.x, s.y - 10, 1.3, now, 1.5);
         } else if (s.kind === 'bear_trap') {
           const spr = s.armed ? sprites.bearTrapOpen : sprites.bearTrapSnapped;
           ctx.drawImage(spr, Math.round(s.x - 9), Math.round(s.y - 8));
@@ -781,14 +527,28 @@ export function renderWorldScene(renderer, state, now) {
         const bob = Math.sin(now * 0.006 + p.id) * 1.5;
         ctx.fillStyle = 'rgba(12, 14, 22, 0.3)';
         ctx.fillRect(Math.round(p.x - 4), Math.round(p.y + 4), 8, 2);
-        const icon = p.kind === 'wood'
-          ? sprites.iconWood
-          : p.kind === 'berries'
-            ? sprites.iconBerry
-            : p.kind === 'pelt'
-              ? sprites.iconPelt
-              : sprites.iconStone;
-        ctx.drawImage(icon, Math.round(p.x - 6), Math.round(p.y - 7 + bob));
+        if (p.kind === 'iron') {
+          ctx.fillStyle = '#14101d';
+          ctx.fillRect(Math.round(p.x - 5), Math.round(p.y - 4 + bob), 10, 7);
+          ctx.fillStyle = '#74c0fc';
+          ctx.fillRect(Math.round(p.x - 4), Math.round(p.y - 3 + bob), 8, 5);
+        } else if (p.kind === 'ember_shard') {
+          ctx.fillStyle = '#14101d';
+          ctx.fillRect(Math.round(p.x - 4), Math.round(p.y - 6 + bob), 8, 9);
+          ctx.fillStyle = '#ff922b';
+          ctx.fillRect(Math.round(p.x - 3), Math.round(p.y - 5 + bob), 6, 7);
+          ctx.fillStyle = '#ffe066';
+          ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 4 + bob), 2, 4);
+        } else {
+          const icon = p.kind === 'wood'
+            ? sprites.iconWood
+            : p.kind === 'berries'
+              ? sprites.iconBerry
+              : p.kind === 'pelt'
+                ? sprites.iconPelt
+                : sprites.iconStone;
+          ctx.drawImage(icon, Math.round(p.x - 6), Math.round(p.y - 7 + bob));
+        }
       },
     });
   }
@@ -846,7 +606,11 @@ export function renderWorldScene(renderer, state, now) {
       } else if (slotId === 'axe') {
         const ax = player.x + Math.cos(player.aimAngle) * 9;
         const ay = player.y - 3 + Math.sin(player.aimAngle) * 7;
-        ctx.drawImage(sprites.iconAxe, Math.round(ax - 6), Math.round(ay - 6));
+        ctx.drawImage(player.axeTier >= 2 ? sprites.iconIronAxe : sprites.iconAxe, Math.round(ax - 6), Math.round(ay - 6));
+      }
+      if (player.hasLantern) {
+        ctx.fillStyle = '#ffe066';
+        ctx.fillRect(Math.round(player.x - (player.facingX >= 0 ? 7 : -5)), Math.round(player.y - 3), 3, 4);
       }
 
       // Axe slash arc
@@ -878,7 +642,7 @@ export function renderWorldScene(renderer, state, now) {
     },
   });
 
-  // Enemies (Shadow Wolf, Ash Alpha, Ember Bat, Fog Stalker)
+  // Enemies (Shadow Wolf, Ash Alpha, Ember Bat, Fog Stalker, Ash Spitter, Ash Chieftain Boss)
   for (const wolf of enemyManager.wolves) {
     drawables.push({
       y: wolf.y,
@@ -886,11 +650,15 @@ export function renderWorldScene(renderer, state, now) {
         const hover = wolf.flying ? -6 + Math.sin(now * 0.012 + wolf.id) * 2.5 : 0;
         ctx.fillStyle = 'rgba(8, 8, 16, 0.4)';
         ctx.beginPath();
-        ctx.ellipse(wolf.x, wolf.y + 6, wolf.flying ? 6 : 9, 3, 0, 0, Math.PI * 2);
+        ctx.ellipse(wolf.x, wolf.y + 6, wolf.isBoss ? 14 : wolf.flying ? 6 : 9, wolf.isBoss ? 5 : 3, 0, 0, Math.PI * 2);
         ctx.fill();
 
         let spr;
-        if (wolf.kind === 'ash_alpha') {
+        if (wolf.kind === 'ash_lord') {
+          spr = sprites.ashLord;
+        } else if (wolf.kind === 'ash_spitter') {
+          spr = sprites.ashSpitter;
+        } else if (wolf.kind === 'ash_alpha') {
           spr = sprites.alphaWolf;
         } else if (wolf.kind === 'ember_bat') {
           spr = Math.floor(wolf.animPhase * 1.3) % 2 === 0 ? sprites.emberBatA : sprites.emberBatB;
@@ -914,10 +682,11 @@ export function renderWorldScene(renderer, state, now) {
         }
 
         if (wolf.hp < wolf.maxHp) {
+          const bw = wolf.isBoss ? 28 : 16;
           ctx.fillStyle = '#14101d';
-          ctx.fillRect(wolf.x - 9, wolf.y - 14 + hover, 18, 3);
-          ctx.fillStyle = wolf.burningTimer > 0 ? '#ff922b' : '#ff4d6d';
-          ctx.fillRect(wolf.x - 8, wolf.y - 13 + hover, Math.round(16 * (wolf.hp / wolf.maxHp)), 1);
+          ctx.fillRect(wolf.x - bw / 2 - 1, wolf.y - (wolf.isBoss ? 19 : 14) + hover, bw + 2, 3);
+          ctx.fillStyle = wolf.burningTimer > 0 ? '#ff922b' : wolf.isBoss ? '#ffd166' : '#ff4d6d';
+          ctx.fillRect(wolf.x - bw / 2, wolf.y - (wolf.isBoss ? 18 : 13) + hover, Math.round(bw * (wolf.hp / wolf.maxHp)), 1);
         }
       },
     });
@@ -1039,15 +808,28 @@ export function renderLightingPass(renderer, state, now) {
       ctx.fillRect(Math.round(ex + wolf.facingX * 2), Math.round(ey), 2, 2);
     }
 
-    // Lunge telegraph '!' cue above wolf head
-    if (wolf.state === 'telegraph') {
+    // Lunge / Spitter windup telegraph '!' cue above enemy head
+    if (wolf.state === 'telegraph' || wolf.state === 'windup') {
       const pulse = Math.floor(now / 70) % 2 === 0;
+      const topY = wolf.isBoss ? 28 : 22;
       ctx.fillStyle = '#0b0912';
-      ctx.fillRect(Math.round(wolf.x - 3), Math.round(wolf.y - 22), 6, 10);
-      ctx.fillStyle = pulse ? '#ff3b4e' : '#ffd166';
-      ctx.fillRect(Math.round(wolf.x - 1), Math.round(wolf.y - 21), 2, 5);
-      ctx.fillRect(Math.round(wolf.x - 1), Math.round(wolf.y - 14), 2, 2);
+      ctx.fillRect(Math.round(wolf.x - 3), Math.round(wolf.y - topY), 6, 10);
+      ctx.fillStyle = pulse ? (wolf.state === 'windup' ? '#ff7b29' : '#ff3b4e') : '#ffd166';
+      ctx.fillRect(Math.round(wolf.x - 1), Math.round(wolf.y - topY + 1), 2, 5);
+      ctx.fillRect(Math.round(wolf.x - 1), Math.round(wolf.y - topY + 8), 2, 2);
+      if (wolf.state === 'windup') {
+        ctx.fillStyle = pulse ? '#fff3bf' : '#ff7b29';
+        ctx.fillRect(Math.round(wolf.x + wolf.facingX * 8 - 2), Math.round(wolf.y - 5), 4, 4);
+      }
     }
+  }
+
+  // Ranged ember projectiles rendered brightly above darkness
+  for (const proj of world.projectiles) {
+    ctx.fillStyle = '#ff6b2c';
+    ctx.fillRect(Math.round(proj.x - 4), Math.round(proj.y - 4), 8, 8);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(Math.round(proj.x - 2), Math.round(proj.y - 2), 4, 4);
   }
 
   for (const pt of world.particles) {
@@ -1137,7 +919,7 @@ export function renderOffscreenThreatArrows(renderer, state, now) {
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = wolf.kind === 'fog_stalker' ? '#74f2ce' : '#ff3b4e';
+    ctx.fillStyle = wolf.isBoss ? '#ffd166' : wolf.kind === 'ash_spitter' ? '#ff922b' : wolf.kind === 'fog_stalker' ? '#74f2ce' : '#ff3b4e';
     ctx.beginPath();
     ctx.moveTo(12, 0);
     ctx.lineTo(-8, -7);
@@ -1184,12 +966,13 @@ function drawMeterBar(ctx, x, y, w, h, label, value, maxValue, fillColor, warnPu
 
 export function renderPixelHud(renderer, state, now) {
   const { ctx, sprites, uiHits } = renderer;
-  const { world, player } = state;
+  const { world, player, enemyManager } = state;
   const cw = renderer.canvas.width;
   const ch = renderer.canvas.height;
 
   uiHits.craftCards = [];
   uiHits.hotbarSlots = [];
+  uiHits.bandageBtn = null;
 
   ctx.save();
   ctx.imageSmoothingEnabled = false;
@@ -1215,8 +998,8 @@ export function renderPixelHud(renderer, state, now) {
     fireWarn,
   );
 
-  // 2. Top-Right Day/Night Dial, Weather Badge & Combat Stats
-  drawPanel(ctx, cw - 256, 12, 240, 112);
+  // 2. Top-Right Day/Night 7-Night Clock, Weather, Biome & Beacon Quest Tracker
+  drawPanel(ctx, cw - 270, 12, 254, 152);
   const phaseMap = {
     day: { text: 'DAYLIGHT', color: '#ffd166' },
     dusk: { text: 'DUSK FALLS', color: '#ff924c' },
@@ -1224,105 +1007,154 @@ export function renderPixelHud(renderer, state, now) {
     dawn: { text: 'DAWN BREAKS', color: '#ffb5a7' },
   };
   const ph = phaseMap[world.phase] ?? phaseMap.day;
+  const dayShown = Math.min(MAX_NIGHTS, world.day);
   ctx.textAlign = 'left';
-  ctx.font = 'bold 16px monospace';
+  ctx.font = 'bold 15px monospace';
   ctx.fillStyle = ph.color;
-  ctx.fillText(`DAY ${world.day} · ${ph.text}`, cw - 240, 36);
+  ctx.fillText(`NIGHT ${dayShown}/${MAX_NIGHTS} · ${ph.text}`, cw - 254, 34);
 
   // Progress bar of day/night clock
   ctx.fillStyle = '#0d0b14';
-  ctx.fillRect(cw - 240, 45, 208, 10);
+  ctx.fillRect(cw - 254, 42, 222, 10);
   ctx.fillStyle = '#e09f3e';
-  ctx.fillRect(cw - 238, 47, 102, 6);
+  ctx.fillRect(cw - 252, 44, 109, 6);
   ctx.fillStyle = '#3a5a99';
-  ctx.fillRect(cw - 136, 47, 102, 6);
-  const markerX = cw - 238 + Math.round(world.timeOfDay * 204);
+  ctx.fillRect(cw - 143, 44, 109, 6);
+  const markerX = cw - 252 + Math.round(world.timeOfDay * 218);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(markerX - 2, 43, 4, 14);
+  ctx.fillRect(markerX - 2, 40, 4, 14);
 
-  const weatherColors = {
-    clear: { text: 'WEATHER: CLEAR', color: '#ffe066' },
-    rain: { text: 'WEATHER: RAIN (-FIRE)', color: '#74c0fc' },
-    fog: { text: 'WEATHER: FOG (LOW VIS)', color: '#9be7d8' },
-  };
-  const wBadge = weatherColors[world.weather.kind] ?? weatherColors.clear;
+  const biome = getBiomeAt(world, player.x, player.y);
+  const biomeLabel = biome === 'ash_wastes' ? 'ASH WASTES' : biome === 'transition' ? 'SCORCH EDGE' : 'FOREST';
+  const weatherLabel = world.weather.kind === 'rain' ? 'RAIN' : world.weather.kind === 'fog' ? 'FOG' : 'CLEAR';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillStyle = world.weather.kind === 'rain' ? '#74c0fc' : world.weather.kind === 'fog' ? '#9be7d8' : '#ffe066';
+  ctx.fillText(`${weatherLabel} · ${biomeLabel}`, cw - 254, 71);
+
+  const quest = getBeaconQuestStatus(world, player);
   ctx.font = 'bold 12px monospace';
-  ctx.fillStyle = wBadge.color;
-  ctx.fillText(wBadge.text, cw - 240, 77);
-
-  ctx.font = 'bold 13px monospace';
+  ctx.fillStyle = quest.stage === 'unlit' || quest.stage === 'lit' ? '#ffe066' : quest.stage === 'ready' ? '#8ce99a' : '#ff922b';
+  ctx.fillText(quest.label, cw - 254, 94);
+  ctx.font = '11px monospace';
   ctx.fillStyle = '#d4d0e0';
-  ctx.fillText(`REPELLED: ${world.stats.wolvesRepelled}`, cw - 240, 104);
+  ctx.fillText(quest.detail, cw - 254, 111);
+
+  ctx.font = 'bold 12px monospace';
+  ctx.fillStyle = '#d4d0e0';
+  ctx.fillText(`REPELLED: ${world.stats.wolvesRepelled}`, cw - 254, 142);
   ctx.textAlign = 'right';
-  ctx.fillText(`BUILT: ${world.stats.structuresBuilt}`, cw - 30, 104);
+  ctx.fillText(`BUILT: ${world.stats.structuresBuilt}`, cw - 30, 142);
 
   // Top-Center Dusk Threat Forecast Banner
-  if (world.threatBanner && world.threatBanner.timer > 0) {
-    const bw = 448;
+  const bannerOn = world.threatBanner && world.threatBanner.timer > 0;
+  if (bannerOn) {
+    const bw = 460;
     const bx = Math.round((cw - bw) / 2);
-    drawPanel(ctx, bx, 14, bw, 54, '#ff6b4a');
+    drawPanel(ctx, bx, 14, bw, 52, '#ff6b4a');
     ctx.textAlign = 'center';
-    ctx.font = 'bold 15px monospace';
+    ctx.font = 'bold 14px monospace';
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(world.threatBanner.title, cw / 2, 36);
-    ctx.font = '12px monospace';
-    ctx.fillStyle = '#f1ece1';
-    ctx.fillText(world.threatBanner.detail, cw / 2, 55);
-  }
-
-  // 3. Left Craft / Build Panel (Tier 1 & Workbench Tier 2 recipes)
-  const craftX = 16;
-  const craftY = 182;
-  const cardW = 234;
-  const cardH = 34;
-  const gapY = 4;
-  drawPanel(ctx, craftX, craftY, cardW + 16, CRAFT_RECIPES.length * (cardH + gapY) + 30);
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 12px monospace';
-  ctx.fillStyle = '#ffd166';
-  ctx.fillText('CRAFT & CAMP [KEY/CLICK]', craftX + 10, craftY + 19);
-
-  for (let i = 0; i < CRAFT_RECIPES.length; i++) {
-    const r = CRAFT_RECIPES[i];
-    const rx = craftX + 8;
-    const ry = craftY + 26 + i * (cardH + gapY);
-    const check = canCraftRecipe(world, player, r.id);
-    let costLabel = r.shortCost;
-    if (r.id === 'upgrade_fire') {
-      const up = getCampfireUpgradeCost(world.campfire.tier);
-      costLabel = up ? up.label : 'MAX TIER';
-    }
-
-    ctx.fillStyle = check.ok
-      ? (r.requiresWorkbench ? 'rgba(42, 92, 98, 0.80)' : 'rgba(65, 92, 68, 0.74)')
-      : 'rgba(30, 26, 42, 0.85)';
-    ctx.fillRect(rx, ry, cardW, cardH);
-    ctx.strokeStyle = check.ok ? (r.requiresWorkbench ? '#74f2ce' : '#8ce99a') : '#4a4158';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(rx, ry, cardW, cardH);
-
-    ctx.font = 'bold 12px monospace';
-    ctx.fillStyle = check.ok ? '#fff3bf' : '#8d869e';
-    const tag = r.requiresWorkbench ? ' [T2]' : '';
-    ctx.fillText(`[${r.key}] ${r.label}${tag}`, rx + 7, ry + 14);
-
+    ctx.fillText(world.threatBanner.title, cw / 2, 35);
     ctx.font = '11px monospace';
-    ctx.fillStyle = check.ok ? '#b2f2bb' : '#736c84';
-    ctx.fillText(`${costLabel} -> ${r.resultLabel}`, rx + 7, ry + 28);
-
-    uiHits.craftCards.push({ id: r.id, x: rx, y: ry, w: cardW, h: cardH });
+    ctx.fillStyle = '#f1ece1';
+    ctx.fillText(world.threatBanner.detail, cw / 2, 53);
   }
 
-  // 4. Bottom-Center 8-Slot Inventory Hotbar + Canteen Indicator
+  // Boss HP Bar when Ash Chieftain is active
+  const boss = enemyManager.wolves.find((w) => w.isBoss && w.hp > 0);
+  if (boss) {
+    const bw = 340;
+    const bx = Math.round((cw - bw) / 2);
+    const by = bannerOn ? 72 : 14;
+    drawPanel(ctx, bx, by, bw, 38, '#ffd166');
+    drawMeterBar(ctx, bx + 12, by + 4, bw - 24, 28, 'ASH CHIEFTAIN BOSS', boss.hp, boss.maxHp, '#ff922b');
+  }
+
+  // 3. Left 2-Column Craft / Build Panel (T1 Camp Left, T2 Workbench Right)
+  const craftX = 16;
+  const craftY = 180;
+  const cardW = 144;
+  const cardH = 32;
+  const gap = 3;
+  const t1 = CRAFT_RECIPES.filter((r) => r.tier === 1);
+  const t2 = CRAFT_RECIPES.filter((r) => r.tier === 2);
+  const maxRows = Math.max(t1.length, t2.length);
+  drawPanel(ctx, craftX, craftY, cardW * 2 + 22, maxRows * (cardH + gap) + 30);
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('T1 CAMP', craftX + 10, craftY + 18);
+  ctx.fillStyle = '#74f2ce';
+  ctx.fillText('T2 BENCH', craftX + cardW + 14, craftY + 18);
+
+  const drawCol = (list, colX) => {
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      const ry = craftY + 25 + i * (cardH + gap);
+      const check = canCraftRecipe(world, player, r.id);
+      let costLabel = r.shortCost;
+      if (r.id === 'upgrade_fire') {
+        const up = getCampfireUpgradeCost(world.campfire.tier);
+        costLabel = up ? up.label : 'MAX';
+      }
+      ctx.fillStyle = check.ok
+        ? (r.requiresWorkbench ? 'rgba(42, 92, 98, 0.85)' : 'rgba(65, 92, 68, 0.80)')
+        : 'rgba(30, 26, 42, 0.86)';
+      ctx.fillRect(colX, ry, cardW, cardH);
+      ctx.strokeStyle = check.ok ? (r.requiresWorkbench ? '#74f2ce' : '#8ce99a') : '#4a4158';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(colX, ry, cardW, cardH);
+
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = check.ok ? '#fff3bf' : '#8d869e';
+      ctx.fillText(`[${r.key}] ${r.label}`, colX + 5, ry + 13);
+
+      ctx.font = '10px monospace';
+      ctx.fillStyle = check.ok ? '#b2f2bb' : '#736c84';
+      ctx.fillText(`${costLabel} > ${r.resultLabel}`, colX + 5, ry + 26);
+
+      uiHits.craftCards.push({ id: r.id, x: colX, y: ry, w: cardW, h: cardH });
+    }
+  };
+  drawCol(t1, craftX + 8);
+  drawCol(t2, craftX + 14 + cardW);
+
+  // 4. Bottom-Center Supplies Strip + 8-Slot Hotbar + Canteen Indicator
   const slotSize = 52;
-  const gap = 6;
-  const totalW = HOTBAR_SLOTS.length * slotSize + (HOTBAR_SLOTS.length - 1) * gap;
+  const gapX = 6;
+  const totalW = HOTBAR_SLOTS.length * slotSize + (HOTBAR_SLOTS.length - 1) * gapX;
   const barX = Math.round((cw - totalW) / 2);
   const barY = ch - 88;
+
+  // Compact non-hotbar resources & gear strip above hotbar
+  const stripW = 478;
+  const stripX = Math.round((cw - stripW) / 2);
+  const stripY = barY - 40;
+  drawPanel(ctx, stripX, stripY, stripW, 26, '#5c6670');
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillStyle = '#a5d8ff';
+  ctx.fillText(`IRON:${player.inventory.iron ?? 0}`, stripX + 12, stripY + 17);
+  ctx.fillStyle = '#ff922b';
+  ctx.fillText(`SHARDS:${player.inventory.ember_shard ?? 0}`, stripX + 82, stripY + 17);
+
+  const bdgCount = player.inventory.bandage ?? 0;
+  const bdgBox = { x: stripX + 174, y: stripY + 4, w: 120, h: 18 };
+  ctx.fillStyle = bdgCount > 0 ? '#2b5838' : '#262134';
+  ctx.fillRect(bdgBox.x, bdgBox.y, bdgBox.w, bdgBox.h);
+  ctx.fillStyle = bdgCount > 0 ? '#8ce99a' : '#8d869e';
+  ctx.fillText(`[Z] BANDAGE:${bdgCount}`, bdgBox.x + 6, stripY + 17);
+  uiHits.bandageBtn = bdgBox;
+
+  ctx.fillStyle = player.axeTier >= 2 ? '#74c0fc' : '#6c657d';
+  ctx.fillText(player.axeTier >= 2 ? 'IRON AXE' : 'STONE AXE', stripX + 306, stripY + 17);
+  ctx.fillStyle = player.hasLantern ? '#ffe066' : '#6c657d';
+  ctx.fillText(player.hasLantern ? 'LANTERN:ON' : 'NO LANTERN', stripX + 384, stripY + 17);
+
   drawPanel(ctx, barX - 10, barY - 10, totalW + 20, slotSize + 36);
 
   const iconMap = {
-    axe: sprites.iconAxe,
+    axe: player.axeTier >= 2 ? sprites.iconIronAxe : sprites.iconAxe,
     torch: sprites.iconTorch,
     wood: sprites.iconWood,
     berries: sprites.iconBerry,
@@ -1334,7 +1166,7 @@ export function renderPixelHud(renderer, state, now) {
 
   for (let i = 0; i < HOTBAR_SLOTS.length; i++) {
     const slot = HOTBAR_SLOTS[i];
-    const sx = barX + i * (slotSize + gap);
+    const sx = barX + i * (slotSize + gapX);
     const sy = barY;
     const isActive = player.activeSlot === i;
 
@@ -1377,10 +1209,10 @@ export function renderPixelHud(renderer, state, now) {
   }
 
   ctx.textAlign = 'center';
-  ctx.font = '12px monospace';
+  ctx.font = '11px monospace';
   ctx.fillStyle = '#d4cedf';
   ctx.fillText(
-    'WASD Move · LMB Gather/Attack/Place · E Drink/Eat · F Stoke · SPACE Torch Sweep · V Plant Torch · C Bench',
+    'WASD Move · LMB Gather/Attack/Place · E Drink/Eat/Light · Z Bandage · SPACE Sweep · V Torch · N Beacon',
     cw / 2,
     barY + slotSize + 19,
   );
@@ -1419,9 +1251,9 @@ export function renderOverlay(renderer, state) {
 
     ctx.font = '14px monospace';
     ctx.fillStyle = '#b9b2c9';
-    ctx.fillText('Gather wood, berries & stone by day.', cw / 2, by + 138);
-    ctx.fillText('Craft torches & spikes. Drive back Shadow Wolves by night.', cw / 2, by + 160);
-    ctx.fillText('If the last campfire dies, all is lost.', cw / 2, by + 182);
+    ctx.fillText('Gather wood, iron & ember shards across forest and Ash Wastes.', cw / 2, by + 138);
+    ctx.fillText('Craft gear, drive back 6 night threats, survive 7 nights', cw / 2, by + 160);
+    ctx.fillText('or build & light the Beacon to save Emberkeep.', cw / 2, by + 182);
 
     const btnW = 200;
     const btnH = 50;
@@ -1436,6 +1268,36 @@ export function renderOverlay(renderer, state) {
     ctx.fillStyle = '#fff9db';
     ctx.fillText('START SURVIVAL', cw / 2, btnY + 32);
     uiHits.playBtn = { x: btnX, y: btnY, w: btnW, h: btnH };
+  } else if (state.mode === 'victory') {
+    const winText = state.world.quest?.victoryReason === 'beacon_lit'
+      ? 'THE BEACON BLAZES ACROSS THE WASTES!'
+      : 'YOU ENDURED ALL 7 NIGHTS!';
+    ctx.font = 'bold 34px monospace';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText('EMBERKEEP SAVED', cw / 2, by + 64);
+
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#8ce99a';
+    ctx.fillText(winText, cw / 2, by + 98);
+
+    ctx.font = '14px monospace';
+    ctx.fillStyle = '#e2dcd0';
+    ctx.fillText(`Day ${Math.min(MAX_NIGHTS, state.world.day)}/${MAX_NIGHTS}  ·  Slain: ${state.world.stats.wolvesSlain}  ·  Built: ${state.world.stats.structuresBuilt}`, cw / 2, by + 142);
+    ctx.fillText(`Iron: ${state.world.stats.gatheredIron}  ·  Shards: ${state.world.stats.gatheredShards}  ·  Bosses: ${state.world.stats.bossesSlain}`, cw / 2, by + 170);
+
+    const btnW = 220;
+    const btnH = 48;
+    const btnX = Math.round((cw - btnW) / 2);
+    const btnY = by + 212;
+    ctx.fillStyle = '#2b8a3e';
+    ctx.fillRect(btnX, btnY, btnW, btnH);
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(btnX, btnY, btnW, btnH);
+    ctx.font = 'bold 18px monospace';
+    ctx.fillStyle = '#fff9db';
+    ctx.fillText('PLAY AGAIN [R]', cw / 2, btnY + 31);
+    uiHits.restartBtn = { x: btnX, y: btnY, w: btnW, h: btnH };
   } else if (state.mode === 'gameover') {
     const reasonText = state.world.gameOverReason === 'fire_out'
       ? 'THE LAST CAMPFIRE WENT OUT'

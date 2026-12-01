@@ -171,6 +171,32 @@ export function playSound(audio, effectName) {
       playTone(ctx, 'sawtooth', 160, 52, 0.22, 0.15);
       playFilteredNoise(audio, 'lowpass', 580, 0.18, 0.14);
       break;
+    case 'ironMine':
+      playTone(ctx, 'triangle', 980, 1420, 0.08, 0.09);
+      playTone(ctx, 'square', 620, 440, 0.06, 0.05, 0.02);
+      break;
+    case 'bandage':
+      playFilteredNoise(audio, 'bandpass', 1400, 0.12, 0.07);
+      playTone(ctx, 'sine', 440, 660, 0.16, 0.08, 0.04);
+      break;
+    case 'spit':
+      playFilteredNoise(audio, 'bandpass', 1600, 0.14, 0.12);
+      playTone(ctx, 'sawtooth', 380, 160, 0.12, 0.07);
+      break;
+    case 'bossRoar':
+      playTone(ctx, 'sawtooth', 92, 46, 0.55, 0.16);
+      playFilteredNoise(audio, 'lowpass', 360, 0.45, 0.14);
+      break;
+    case 'beaconLit':
+      playTone(ctx, 'sine', 440, 880, 0.28, 0.12);
+      playTone(ctx, 'triangle', 660, 1320, 0.35, 0.10, 0.10);
+      break;
+    case 'victory':
+      playTone(ctx, 'triangle', 392, 392, 0.16, 0.11, 0);
+      playTone(ctx, 'triangle', 494, 494, 0.16, 0.11, 0.12);
+      playTone(ctx, 'triangle', 587, 587, 0.18, 0.11, 0.24);
+      playTone(ctx, 'sine', 784, 784, 0.42, 0.13, 0.36);
+      break;
     default:
       break;
   }

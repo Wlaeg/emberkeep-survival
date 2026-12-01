@@ -11,22 +11,21 @@ You are the keeper of the last campfire. Canvas 2D, pixel art, zero external
 dependencies, zero network requests. All game files live in `game/`, all references
 inside `game/` are relative paths or `data:` URIs.
 
-- Day: WASD move + mouse interact. Gather wood / berries / stone / wolf pelts.
-  Manage health, hunger, thirst (pond drinking & canteen), and 8-slot inventory.
-  Craft torches, wooden spikes, campfire upgrades, and a Workbench for tier-2 gear
-  (Canteen, Pelt Armor vs Bear Traps trade-off).
-- Night & Weather: clear, rain (shrinks firelight & burns fuel faster), and fog
-  (low visibility & closer spawns). Face Shadow Wolves (with lunge telegraph),
-  Ash Alphas, sine-flying Ember Bats, and axe-resistant Fog Stalkers. Drive them
-  off with torches and traps; if the campfire dies, you lose.
-- Day/night cycle changes the danger; every resource is a choice between surviving
-  tonight and building for tomorrow.
-- Look: warm day palette, dusk amber, cold night + rain/fog atmosphere + firelight,
-  off-screen threat arrows. HUD and world share one pixel-art style. Sound:
-  WebAudio-synthesized, no external audio files.
-- Files, one job each: `world.js` / `weather.js` / `player.js` / `enemies.js` /
-  `craft.js` / `render.js` / `audio.js` / `main.js`. Clear file names and function
-  names — the judge sees mostly file paths and first declarations.
+- Day & Biomes: WASD move + mouse interact across Forest Glade and northern
+  **Ash Wastes** (iron ore & ember shards, charred border). Gather wood / berries /
+  stone / wolf pelts / iron / ember shards. Manage health, hunger, thirst (pond
+  drinking & canteen), 8-slot inventory + supplies strip. Craft torches, wooden
+  spikes, campfire upgrades, Bandages (`K`/`Z`), and Workbench for tier-2 gear
+  (Canteen, Pelt Armor vs Bear Traps, Iron Axe `I`, Lantern `L`, **Beacon** `N`).
+- Night, Weather & Victory: clear, rain, and fog. Face **6 threats**: Shadow
+  Wolves, Ash Alphas, sine-flying Ember Bats, axe-resistant Fog Stalkers, ranged
+  **Ash Spitters** (ember bolts, weak to close melee), and Night 5 **Ash Chieftain**
+  boss (drops 3 pelts). Survive **7 nights** OR build and light the **Beacon** to win.
+- Look: warm day palette, dusk amber, cold night + rain/fog atmosphere + ash wastes
+  ash-grey/ember fissures + firelight, off-screen threat arrows, 2-col Craft HUD.
+  Sound: WebAudio-synthesized, no external audio files.
+- Files, one job each: `biome.js` / `quest.js` / `world.js` / `weather.js` /
+  `player.js` / `enemies.js` / `craft.js` / `render.js` / `audio.js` / `main.js`.
 
 ## Deliverables (all in this repo)
 

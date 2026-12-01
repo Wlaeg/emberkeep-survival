@@ -2,92 +2,22 @@
 
 import { addPopup, isTileBlocked, spawnParticles } from './world.js';
 import { playSound } from './audio.js';
+import { BEACON_COST, getBeaconStructure } from './quest.js';
 
 export const CRAFT_RECIPES = [
-  {
-    id: 'stoke',
-    key: 'Q',
-    label: 'Stoke Fire',
-    shortCost: '1 Wood',
-    cost: { wood: 1 },
-    resultLabel: '+28 Fuel',
-    nearFire: true,
-  },
-  {
-    id: 'torch',
-    key: 'T',
-    label: 'Craft Torch',
-    shortCost: '2 Wood 1 Stone',
-    cost: { wood: 2, stone: 1 },
-    resultLabel: '+1 Torch',
-    nearFire: false,
-  },
-  {
-    id: 'spikes',
-    key: 'B',
-    label: 'Wood Spikes',
-    shortCost: '3 Wood',
-    cost: { wood: 3 },
-    resultLabel: '+1 Spikes',
-    nearFire: false,
-  },
-  {
-    id: 'upgrade_fire',
-    key: 'U',
-    label: 'Upgrade Fire',
-    shortCost: '5 Wood 4 Stone',
-    resultLabel: 'Tier Up',
-    cost: { wood: 5, stone: 4 },
-    nearFire: true,
-  },
-  {
-    id: 'roast',
-    key: 'G',
-    label: 'Roast Berry',
-    shortCost: '2 Berry',
-    cost: { berries: 2 },
-    resultLabel: '+45 Food +25 HP',
-    nearFire: true,
-  },
-  {
-    id: 'workbench',
-    key: 'C',
-    label: 'Workbench',
-    shortCost: '5 Wood 3 Stone',
-    cost: { wood: 5, stone: 3 },
-    resultLabel: 'Unlock T2',
-    nearFire: false,
-  },
-  {
-    id: 'canteen',
-    key: 'J',
-    label: 'Canteen',
-    shortCost: '2 Wood 1 Stone',
-    cost: { wood: 2, stone: 1 },
-    resultLabel: '3 Water Sips',
-    nearFire: false,
-    requiresWorkbench: true,
-  },
-  {
-    id: 'pelt_armor',
-    key: 'H',
-    label: 'Pelt Armor',
-    shortCost: '2 Pelt 2 Wood',
-    cost: { pelt: 2, wood: 2 },
-    resultLabel: '-40% DMG',
-    nearFire: false,
-    requiresWorkbench: true,
-  },
-  {
-    id: 'bear_trap',
-    key: 'X',
-    label: 'Bear Trap',
-    shortCost: '1 Pelt 2 Stone',
-    cost: { pelt: 1, stone: 2 },
-    resultLabel: 'Root +34 DMG',
-    nearFire: false,
-    requiresWorkbench: true,
-  },
+  { id: 'stoke', key: 'Q', tier: 1, label: 'Stoke Fire', shortCost: '1W', cost: { wood: 1 }, resultLabel: '+28 Fuel', nearFire: true },
+  { id: 'torch', key: 'T', tier: 1, label: 'Torch', shortCost: '2W 1S', cost: { wood: 2, stone: 1 }, resultLabel: '+1 Torch', nearFire: false },
+  { id: 'spikes', key: 'B', tier: 1, label: 'Spikes', shortCost: '3W', cost: { wood: 3 }, resultLabel: '+1 Spike', nearFire: false },
+  { id: 'upgrade_fire', key: 'U', tier: 1, label: 'Up Fire', shortCost: '5W 4S', cost: { wood: 5, stone: 4 }, resultLabel: 'Tier Up', nearFire: true },
+  { id: 'roast', key: 'G', tier: 1, label: 'Roast', shortCost: '2B', cost: { berries: 2 }, resultLabel: '+45F +25HP', nearFire: true },
+  { id: 'workbench', key: 'C', tier: 1, label: 'Bench', shortCost: '5W 3S', cost: { wood: 5, stone: 3 }, resultLabel: 'Unlock T2', nearFire: false },
+  { id: 'bandage', key: 'K', tier: 1, label: 'Bandage', shortCost: '2B 2W', cost: { berries: 2, wood: 2 }, resultLabel: '+40HP [Z]', nearFire: false },
+  { id: 'canteen', key: 'J', tier: 2, label: 'Canteen', shortCost: '2W 1S', cost: { wood: 2, stone: 1 }, resultLabel: '3 Water', nearFire: false, requiresWorkbench: true },
+  { id: 'pelt_armor', key: 'H', tier: 2, label: 'Armor', shortCost: '2P 2W', cost: { pelt: 2, wood: 2 }, resultLabel: '-40% DMG', nearFire: false, requiresWorkbench: true },
+  { id: 'bear_trap', key: 'X', tier: 2, label: 'Bear Trap', shortCost: '1P 2S', cost: { pelt: 1, stone: 2 }, resultLabel: 'Root +34', nearFire: false, requiresWorkbench: true },
+  { id: 'iron_axe', key: 'I', tier: 2, label: 'Iron Axe', shortCost: '3Fe 2W', cost: { iron: 3, wood: 2 }, resultLabel: '2x Chop', nearFire: false, requiresWorkbench: true },
+  { id: 'lantern', key: 'L', tier: 2, label: 'Lantern', shortCost: '2Fe 2Sh', cost: { iron: 2, ember_shard: 2 }, resultLabel: 'Big Light', nearFire: false, requiresWorkbench: true },
+  { id: 'beacon', key: 'N', tier: 2, label: 'Beacon', shortCost: '4Fe 6W 3Sh', cost: BEACON_COST, resultLabel: 'Win', nearFire: false, requiresWorkbench: true },
 ];
 
 export function hasNearbyWorkbench(world, player, range = 118) {
@@ -128,6 +58,18 @@ export function canCraftRecipe(world, player, recipeId) {
 
   if (recipeId === 'workbench' && player.pendingBuild === 'workbench') {
     return { ok: false, reason: 'Click ground to place' };
+  }
+
+  if (recipeId === 'iron_axe' && player.axeTier >= 2) {
+    return { ok: false, reason: 'Iron Axe equipped' };
+  }
+
+  if (recipeId === 'lantern' && player.hasLantern) {
+    return { ok: false, reason: 'Lantern equipped' };
+  }
+
+  if (recipeId === 'beacon' && (player.pendingBuild === 'beacon' || getBeaconStructure(world))) {
+    return { ok: false, reason: getBeaconStructure(world) ? 'Beacon already built' : 'Click ground to place' };
   }
 
   let cost = recipe.cost;
@@ -236,6 +178,39 @@ export function executeCraftRecipe(world, player, recipeId, audio) {
     return true;
   }
 
+  if (recipeId === 'bandage') {
+    player.inventory.bandage = (player.inventory.bandage ?? 0) + 1;
+    spawnParticles(world, player.x, player.y - 6, '#8ce99a', 8, 40, false);
+    addPopup(world, '+1 Bandage [Z]', player.x, player.y - 16, '#b2f2bb');
+    playSound(audio, 'craft');
+    return true;
+  }
+
+  if (recipeId === 'iron_axe') {
+    player.axeTier = 2;
+    player.activeSlot = 0;
+    spawnParticles(world, player.x, player.y - 6, '#a5d8ff', 14, 58, false);
+    addPopup(world, 'Iron Axe Crafted!', player.x, player.y - 18, '#a5d8ff');
+    playSound(audio, 'upgrade');
+    return true;
+  }
+
+  if (recipeId === 'lantern') {
+    player.hasLantern = true;
+    spawnParticles(world, player.x, player.y - 6, '#ffe066', 14, 58, true);
+    addPopup(world, 'Lantern Equipped!', player.x, player.y - 18, '#ffe066');
+    playSound(audio, 'upgrade');
+    return true;
+  }
+
+  if (recipeId === 'beacon') {
+    player.pendingBuild = 'beacon';
+    spawnParticles(world, player.x, player.y - 6, '#ffd166', 14, 58, true);
+    addPopup(world, 'Beacon ready (Click to place)', player.x, player.y - 18, '#ffe8a3');
+    playSound(audio, 'craft');
+    return true;
+  }
+
   return false;
 }
 
@@ -262,8 +237,8 @@ export function validatePlacement(world, player, kind, tx, ty) {
   if (kind === 'bear_trap' && (player.inventory.trap ?? 0) <= 0) {
     return { ok: false, reason: 'No bear traps in bag' };
   }
-  if (kind === 'workbench' && player.pendingBuild !== 'workbench') {
-    return { ok: false, reason: 'Craft Workbench first' };
+  if ((kind === 'workbench' || kind === 'beacon') && player.pendingBuild !== kind) {
+    return { ok: false, reason: `Craft ${kind} first` };
   }
   return { ok: true };
 }
@@ -278,11 +253,11 @@ export function placeStructure(world, player, kind, tx, ty, audio) {
   if (kind === 'wooden_spikes') player.inventory.spikes -= 1;
   if (kind === 'standing_torch') player.inventory.torch -= 1;
   if (kind === 'bear_trap') player.inventory.trap -= 1;
-  if (kind === 'workbench') player.pendingBuild = null;
+  if (kind === 'workbench' || kind === 'beacon') player.pendingBuild = null;
 
   const x = (tx + 0.5) * world.tileSize;
   const y = (ty + 0.5) * world.tileSize;
-  const hp = kind === 'workbench' ? 160 : kind === 'wooden_spikes' ? 72 : kind === 'bear_trap' ? 2 : 90;
+  const hp = kind === 'beacon' ? 260 : kind === 'workbench' ? 160 : kind === 'wooden_spikes' ? 72 : kind === 'bear_trap' ? 2 : 90;
   const structure = {
     id: world.nextEntityId++,
     kind,
@@ -301,18 +276,25 @@ export function placeStructure(world, player, kind, tx, ty, audio) {
     structure.rearmTimer = 0;
     structure.decayTimer = 0;
   }
+  if (kind === 'beacon') {
+    structure.lit = false;
+    world.quest.beaconBuilt = true;
+    world.quest.beaconId = structure.id;
+  }
   world.structures.push(structure);
   world.stats.structuresBuilt += 1;
 
-  const pColor = kind === 'standing_torch' ? '#ffd166' : kind === 'bear_trap' ? '#adb5bd' : '#c99b63';
-  spawnParticles(world, x, y, pColor, 10, 48, kind === 'standing_torch');
+  const pColor = (kind === 'standing_torch' || kind === 'beacon') ? '#ffd166' : kind === 'bear_trap' ? '#adb5bd' : '#c99b63';
+  spawnParticles(world, x, y, pColor, 10, 48, kind === 'standing_torch' || kind === 'beacon');
   const label = kind === 'standing_torch'
     ? 'Torch Planted'
     : kind === 'workbench'
       ? 'Workbench Built!'
-      : kind === 'bear_trap'
-        ? 'Bear Trap Armed'
-        : 'Spikes Built';
+      : kind === 'beacon'
+        ? 'Beacon Built! [E]/[N] to Light'
+        : kind === 'bear_trap'
+          ? 'Bear Trap Armed'
+          : 'Spikes Built';
   addPopup(world, label, x, y - 14, '#ffe8a3');
   playSound(audio, 'build');
   return true;

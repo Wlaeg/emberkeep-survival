@@ -1,10 +1,12 @@
 // Game entrypoint: state lifecycle, keyboard/mouse input bindings, camera look-ahead, and simulation loop.
 
 import { createWorld, updateCampfire, updateDayNightCycle, updateWorldEntities, addPopup } from './world.js';
+import { getBiomeAt } from './biome.js';
+import { checkVictoryCondition, getBeaconQuestStatus, getBeaconStructure, MAX_NIGHTS, tryLightBeacon } from './quest.js';
 import { getNightThreatForecast, updateWeatherEffects } from './weather.js';
-import { createPlayer, damagePlayer, performPrimaryAction, selectSlot, stokeCampfire, triggerKillShake, triggerTorchSweep, updatePlayer, useHydrationOrFood } from './player.js';
+import { createPlayer, damagePlayer, performPrimaryAction, selectSlot, stokeCampfire, triggerKillShake, triggerTorchSweep, updatePlayer, useBandage, useHydrationOrFood } from './player.js';
 import { CRAFT_RECIPES, executeCraftRecipe, placeStructure } from './craft.js';
-import { createEnemyManager, updateEnemies } from './enemies.js';
+import { createEnemyManager, updateEnemies, updateProjectiles } from './enemies.js';
 import { createAudioEngine, playSound, toggleMute, unlockAudio } from './audio.js';
 import { createRenderer, renderFrame } from './render.js';
 
@@ -15,7 +17,7 @@ export function createGameState(seed = 4219, mode = 'title') {
   const player = createPlayer(world);
   const enemyManager = createEnemyManager();
   return {
-    mode, // 'title' | 'playing' | 'gameover'
+    mode, // 'title' | 'playing' | 'gameover' | 'victory'
     paused: false,
     world,
     player,
@@ -58,7 +60,7 @@ function updateCamera(state, canvas, dt) {
 }
 
 export function stepSimulation(state, dt, audio, canvas) {
-  if (state.mode === 'title') {
+  if (state.mode === 'title' || state.mode === 'victory') {
     updateCampfire(state.world, dt * 0.25);
     state.world.campfire.fuel = Math.max(72, state.world.campfire.fuel);
     updateWorldEntities(state.world, dt, state.camera);
@@ -80,15 +82,17 @@ export function stepSimulation(state, dt, audio, canvas) {
     };
     playSound(audio, 'duskHorn');
   } else if (phaseChanged === 'night') {
-    addPopup(state.world, `Night ${state.world.day} begins!`, state.player.x, state.player.y - 24, '#8bb8ff');
+    addPopup(state.world, `Night ${Math.min(MAX_NIGHTS, state.world.day)}/${MAX_NIGHTS} begins!`, state.player.x, state.player.y - 24, '#8bb8ff');
   } else if (phaseChanged === 'dawn') {
-    addPopup(
-      state.world,
-      `Day ${state.world.day} · ${state.world.weather.kind.toUpperCase()}`,
-      state.player.x,
-      state.player.y - 24,
-      '#ffd166',
-    );
+    if (state.world.day <= MAX_NIGHTS) {
+      addPopup(
+        state.world,
+        `Day ${state.world.day}/${MAX_NIGHTS} · ${state.world.weather.kind.toUpperCase()}`,
+        state.player.x,
+        state.player.y - 24,
+        '#ffd166',
+      );
+    }
   }
 
   updateCampfire(state.world, dt);
@@ -102,9 +106,17 @@ export function stepSimulation(state, dt, audio, canvas) {
     damagePlayer,
     () => triggerKillShake(state.player),
   );
+  updateProjectiles(state.world, state.player, dt, audio, damagePlayer);
   updateWeatherEffects(state.world, dt, state.camera);
   updateWorldEntities(state.world, dt, state.camera);
   updateCamera(state, canvas, dt);
+
+  const winReason = checkVictoryCondition(state.world);
+  if (winReason) {
+    state.mode = 'victory';
+    playSound(audio, 'victory');
+    return;
+  }
 
   if (state.world.gameOverReason) {
     state.mode = 'gameover';
@@ -161,7 +173,7 @@ export function bindControls(canvas, renderer, state, audio) {
       return;
     }
 
-    if (state.mode === 'gameover') {
+    if (state.mode === 'gameover' || state.mode === 'victory') {
       if (hitRect(renderer.uiHits.restartBtn, sx, sy) || evt.button === 0) {
         resetPlayState(state);
       }
@@ -183,6 +195,10 @@ export function bindControls(canvas, renderer, state, audio) {
 
     if (evt.button !== 0) return;
 
+    if (hitRect(renderer.uiHits.bandageBtn, sx, sy)) {
+      useBandage(state.world, state.player, audio);
+      return;
+    }
     for (const card of renderer.uiHits.craftCards) {
       if (hitRect(card, sx, sy)) {
         executeCraftRecipe(state.world, state.player, card.id, audio);
@@ -238,6 +254,15 @@ export function bindControls(canvas, renderer, state, audio) {
       if (idx >= 0 && idx < 8) selectSlot(state.player, idx);
     } else if (evt.code === 'KeyE') {
       useHydrationOrFood(state.world, state.player, audio);
+    } else if (evt.code === 'KeyZ') {
+      useBandage(state.world, state.player, audio);
+    } else if (evt.code === 'KeyN') {
+      const beacon = getBeaconStructure(state.world);
+      if (beacon && !beacon.lit) {
+        tryLightBeacon(state.world, state.player, audio);
+      } else {
+        executeCraftRecipe(state.world, state.player, 'beacon', audio);
+      }
     } else if (evt.code === 'KeyF') {
       stokeCampfire(state.world, state.player, audio);
     } else if (evt.code === 'Space') {
@@ -263,7 +288,11 @@ function updateAccessibleStatus(statusEl, state) {
   const { world, player, enemyManager } = state;
   const tx = Math.floor(player.x / world.tileSize);
   const ty = Math.floor(player.y / world.tileSize);
-  statusEl.textContent = `Day ${world.day} ${world.phase} [${world.weather.kind}] at ${tx},${ty}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Thirst ${Math.ceil(player.thirst)}, Fire ${Math.ceil(world.campfire.fuel)}, Enemies ${enemyManager.wolves.length}.`;
+  const biome = getBiomeAt(world, player.x, player.y);
+  const quest = getBeaconQuestStatus(world, player);
+  const boss = enemyManager.wolves.find((w) => w.isBoss && w.hp > 0);
+  const bossText = boss ? `, Boss ${Math.ceil(boss.hp)}/${boss.maxHp}` : '';
+  statusEl.textContent = `[${state.mode}] Night ${Math.min(MAX_NIGHTS, world.day)}/${MAX_NIGHTS} ${world.phase} [${world.weather.kind}] biome:${biome} at ${tx},${ty}. HP ${Math.ceil(player.hp)}, Hunger ${Math.ceil(player.hunger)}, Thirst ${Math.ceil(player.thirst)}, Fire ${Math.ceil(world.campfire.fuel)}, Fe ${player.inventory.iron ?? 0}, Sh ${player.inventory.ember_shard ?? 0}, Bdg ${player.inventory.bandage ?? 0}, ${quest.label}, Enemies ${enemyManager.wolves.length}${bossText}.`;
 }
 
 export function startGameLoop() {

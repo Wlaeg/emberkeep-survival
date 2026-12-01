@@ -4,6 +4,7 @@ import { addPopup, damageResourceNode, isNearWater, spawnParticles } from './wor
 import { getWeatherModifiers } from './weather.js';
 import { placeStructure, validatePlacement } from './craft.js';
 import { hitEnemy, repelWolvesWithTorch } from './enemies.js';
+import { getBeaconStructure, tryLightBeacon } from './quest.js';
 import { playSound } from './audio.js';
 
 export const HOTBAR_SLOTS = [
@@ -37,6 +38,8 @@ export function createPlayer(world) {
     canteenCharges: 0,
     canteenMax: 3,
     armor: 0,
+    axeTier: 1,
+    hasLantern: false,
     pendingBuild: null,
     activeSlot: 0,
     inventory: {
@@ -47,6 +50,9 @@ export function createPlayer(world) {
       pelt: 0,
       spikes: 0,
       trap: 0,
+      iron: 0,
+      ember_shard: 0,
+      bandage: 0,
     },
     swingTimer: 0,
     swingAngle: 0,
@@ -76,6 +82,8 @@ export function addInventoryItem(world, player, kind, amount) {
   if (kind === 'berries') world.stats.gatheredBerries += amount;
   if (kind === 'stone') world.stats.gatheredStone += amount;
   if (kind === 'pelt') world.stats.gatheredPelts += amount;
+  if (kind === 'iron') world.stats.gatheredIron += amount;
+  if (kind === 'ember_shard') world.stats.gatheredShards += amount;
 }
 
 function resolveMovementCollision(world, player, nextX, nextY) {
@@ -100,7 +108,7 @@ function resolveMovementCollision(world, player, nextX, nextY) {
       }
     }
     for (const s of world.structures) {
-      if (s.kind === 'workbench' && Math.hypot(px - s.x, py - s.y) < r + 10) {
+      if ((s.kind === 'workbench' || s.kind === 'beacon') && Math.hypot(px - s.x, py - s.y) < r + 10) {
         return true;
       }
     }
@@ -158,9 +166,9 @@ export function updatePlayer(world, player, input, dt, audio) {
     }
     if (dist < 16 && p.age > 0.15) {
       addInventoryItem(world, player, p.kind, p.amount);
-      const label = p.kind === 'wood' ? 'Wood' : p.kind === 'berries' ? 'Berry' : p.kind === 'pelt' ? 'Pelt' : 'Stone';
-      const color = p.kind === 'wood' ? '#f4c078' : p.kind === 'berries' ? '#ff7a8a' : p.kind === 'pelt' ? '#d8b4e2' : '#cfd9e8';
-      addPopup(world, `+${p.amount} ${label}`, p.x, p.y - 6, color);
+      const labels = { wood: 'Wood', berries: 'Berry', pelt: 'Pelt', stone: 'Stone', iron: 'Iron', ember_shard: 'Shard' };
+      const colors = { wood: '#f4c078', berries: '#ff7a8a', pelt: '#d8b4e2', stone: '#cfd9e8', iron: '#a5d8ff', ember_shard: '#ff922b' };
+      addPopup(world, `+${p.amount} ${labels[p.kind] ?? p.kind}`, p.x, p.y - 6, colors[p.kind] ?? '#fff3bf');
       playSound(audio, 'pickup');
       world.pickups.splice(i, 1);
     }
@@ -220,7 +228,28 @@ export function drinkFromPondOrCanteen(world, player, audio) {
   return false;
 }
 
+export function useBandage(world, player, audio) {
+  if ((player.inventory.bandage ?? 0) <= 0) {
+    addPopup(world, 'No bandages [K]', player.x, player.y - 14, '#ff9f87');
+    return false;
+  }
+  if (player.hp >= player.maxHp - 1) {
+    addPopup(world, 'Full HP', player.x, player.y - 14, '#b2f2bb');
+    return false;
+  }
+  player.inventory.bandage -= 1;
+  player.hp = Math.min(player.maxHp, player.hp + 40);
+  spawnParticles(world, player.x, player.y - 4, '#69db7c', 12, 48, false);
+  addPopup(world, '+40 HP Bandage', player.x, player.y - 16, '#8ce99a');
+  playSound(audio, 'bandage');
+  return true;
+}
+
 export function useHydrationOrFood(world, player, audio) {
+  const beacon = getBeaconStructure(world);
+  if (beacon && !beacon.lit && Math.hypot(player.x - beacon.x, player.y - beacon.y) <= 88) {
+    return tryLightBeacon(world, player, audio);
+  }
   if (isNearWater(world, player.x, player.y, 40)) {
     return drinkFromPondOrCanteen(world, player, audio);
   }
@@ -300,14 +329,21 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
   const tx = Math.floor(mouseWorld.x / world.tileSize);
   const ty = Math.floor(mouseWorld.y / world.tileSize);
 
-  // Place pending Workbench when crafted
-  if (player.pendingBuild === 'workbench') {
-    const check = validatePlacement(world, player, 'workbench', tx, ty);
+  // Place pending Workbench or Beacon when crafted
+  if (player.pendingBuild === 'workbench' || player.pendingBuild === 'beacon') {
+    const kind = player.pendingBuild;
+    const check = validatePlacement(world, player, kind, tx, ty);
     if (check.ok) {
-      return placeStructure(world, player, 'workbench', tx, ty, audio);
+      return placeStructure(world, player, kind, tx, ty, audio);
     }
     addPopup(world, check.reason, mouseWorld.x, mouseWorld.y - 10, '#ff9f87');
     return false;
+  }
+
+  // Click near an unlit Beacon to ignite it
+  const beacon = getBeaconStructure(world);
+  if (beacon && !beacon.lit && Math.hypot(mouseWorld.x - beacon.x, mouseWorld.y - beacon.y) < 32 && Math.hypot(player.x - beacon.x, player.y - beacon.y) <= 88) {
+    return tryLightBeacon(world, player, audio);
   }
 
   // Place Bear Trap when Trap slot is selected
@@ -345,8 +381,9 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
     return eatBerries(world, player, audio);
   }
 
-  // Stone Axe swing: melee strike or gather closest resource node in reach
-  player.actionCooldown = 0.30;
+  // Axe swing (Stone T1 or Iron T2): melee strike or gather closest resource node in reach
+  const isIronAxe = player.axeTier >= 2;
+  player.actionCooldown = isIronAxe ? 0.22 : 0.30;
   player.swingTimer = 0.20;
   player.swingAngle = player.aimAngle;
 
@@ -359,7 +396,7 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
     if (dist <= 52) {
       const angDiff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - player.aimAngle), Math.cos(Math.atan2(dy, dx) - player.aimAngle)));
       if (angDiff <= 1.25) {
-        hitEnemy(world, wolf, 16, (dx / Math.max(1, dist)) * 120, (dy / Math.max(1, dist)) * 120, false, audio, 'axe', () => triggerKillShake(player));
+        hitEnemy(world, wolf, isIronAxe ? 24 : 16, (dx / Math.max(1, dist)) * 120, (dy / Math.max(1, dist)) * 120, false, audio, 'axe', () => triggerKillShake(player));
         hitAnyWolf = true;
       }
     }
@@ -384,12 +421,19 @@ export function performPrimaryAction(world, player, enemyManager, mouseWorld, au
   }
 
   if (bestNode) {
-    const res = damageResourceNode(world, bestNode, 1);
-    playSound(audio, bestNode.kind === 'rock' ? 'mine' : bestNode.kind === 'bush' ? 'berry' : 'chop');
+    const res = damageResourceNode(world, bestNode, isIronAxe ? 2 : 1);
+    const sfx = (bestNode.kind === 'iron_ore' || bestNode.kind === 'ember_node')
+      ? 'ironMine'
+      : bestNode.kind === 'rock'
+        ? 'mine'
+        : bestNode.kind === 'bush'
+          ? 'berry'
+          : 'chop';
+    playSound(audio, sfx);
     player.shakePower = res && res.destroyed ? 4.0 : 2.0;
     if (res && res.destroyed) {
-      const msg = res.kind === 'tree' ? 'Timber!' : res.kind === 'bush' ? 'Berries!' : 'Granite!';
-      addPopup(world, msg, bestNode.x, bestNode.y - 14, '#fff3bf');
+      const msgs = { tree: 'Timber!', dead_tree: 'Charwood!', bush: 'Berries!', rock: 'Granite!', iron_ore: 'Iron Ore!', ember_node: 'Ember Shards!' };
+      addPopup(world, msgs[res.kind] ?? 'Gathered!', bestNode.x, bestNode.y - 14, '#fff3bf');
     }
     return true;
   }

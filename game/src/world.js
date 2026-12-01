@@ -1,6 +1,8 @@
 // World generation, day-night rhythm, campfire sanctuary, resources, structures, and weather particles.
 
 import { createWeatherState, getWeatherModifiers, rollDailyWeather } from './weather.js';
+import { applyAshWastesBiome, getBiomeAt } from './biome.js';
+import { createQuestState } from './quest.js';
 
 export const WORLD_CONFIG = {
   cols: 64,
@@ -71,7 +73,7 @@ export function createWorld(seed = 4219) {
     if (dist < 2.6) return false;
     occupied.add(key);
 
-    const maxHp = kind === 'rock' ? 4 : kind === 'tree' ? 3 : 2;
+    const maxHp = (kind === 'rock' || kind === 'iron_ore') ? 4 : (kind === 'tree' || kind === 'ember_node') ? 3 : 2;
     resources.push({
       id: nextId++,
       kind,
@@ -124,7 +126,7 @@ export function createWorld(seed = 4219) {
     emberTimer: 0,
   };
 
-  return {
+  const world = {
     seed,
     rng,
     cols,
@@ -137,6 +139,7 @@ export function createWorld(seed = 4219) {
     resources,
     structures: [],
     pickups: [],
+    projectiles: [],
     particles: [],
     popups: [],
     waterRipples: [],
@@ -147,6 +150,7 @@ export function createWorld(seed = 4219) {
     phase: 'day',
     darkness: 0,
     weather: createWeatherState(),
+    quest: createQuestState(),
     threatBanner: { title: '', detail: '', timer: 0, maxTimer: 5.5 },
     weatherTimer: 0,
     nextEntityId: 1000,
@@ -155,12 +159,18 @@ export function createWorld(seed = 4219) {
       gatheredBerries: 0,
       gatheredStone: 0,
       gatheredPelts: 0,
+      gatheredIron: 0,
+      gatheredShards: 0,
       structuresBuilt: 0,
       wolvesRepelled: 0,
       wolvesSlain: 0,
+      bossesSlain: 0,
     },
     gameOverReason: null,
   };
+
+  applyAshWastesBiome(world, occupied, tryPlaceResource);
+  return world;
 }
 
 export function isNearWater(world, x, y, range = 38) {
@@ -282,17 +292,24 @@ export function getLightSources(world, player = null) {
         radius: WORLD_CONFIG.standingTorchRadius,
         strength: 0.88,
       });
+    } else if (s.kind === 'beacon' && s.hp > 0) {
+      sources.push({
+        x: s.x,
+        y: s.y,
+        radius: s.lit ? 260 : 38,
+        strength: s.lit ? 1.0 : 0.55,
+      });
     }
   }
   if (player && player.hp > 0) {
     const holdsTorch = player.activeSlot === 1 && player.inventory.torch > 0;
     const torchSwingActive = player.torchSwingTimer > 0;
-    const radius = torchSwingActive ? 116 : holdsTorch ? 82 : 34;
+    const radius = torchSwingActive ? 128 : player.hasLantern ? 124 : holdsTorch ? 82 : 34;
     sources.push({
       x: player.x,
       y: player.y,
       radius,
-      strength: holdsTorch || torchSwingActive ? 0.9 : 0.45,
+      strength: torchSwingActive || player.hasLantern || holdsTorch ? 0.92 : 0.45,
     });
   }
   return sources;
@@ -364,7 +381,7 @@ export function isTileBlocked(world, tx, ty) {
     if (!r.depleted && r.tx === tx && r.ty === ty) return true;
   }
   for (const s of world.structures) {
-    if (s.kind === 'workbench' && s.tx === tx && s.ty === ty) return true;
+    if ((s.kind === 'workbench' || s.kind === 'beacon') && s.tx === tx && s.ty === ty) return true;
   }
   return false;
 }
@@ -374,8 +391,16 @@ export function damageResourceNode(world, node, dmg = 1) {
   node.hp -= dmg;
   node.shake = 0.22;
 
-  const chipColor = node.kind === 'tree' ? '#7c5333' : node.kind === 'rock' ? '#9ba7b8' : '#d94854';
-  spawnParticles(world, node.x, node.y - 4, chipColor, 6, 48, false);
+  const chipColor = (node.kind === 'tree' || node.kind === 'dead_tree')
+    ? '#7c5333'
+    : node.kind === 'iron_ore'
+      ? '#748ffc'
+      : node.kind === 'ember_node'
+        ? '#ff7b29'
+        : node.kind === 'rock'
+          ? '#9ba7b8'
+          : '#d94854';
+  spawnParticles(world, node.x, node.y - 4, chipColor, 6, 48, node.kind === 'ember_node');
 
   if (node.hp > 0) return { destroyed: false };
 
@@ -385,8 +410,17 @@ export function damageResourceNode(world, node, dmg = 1) {
   if (node.kind === 'tree') {
     spawnPickup(world, 'wood', node.x - 4, node.y + 2, 2);
     spawnPickup(world, 'wood', node.x + 5, node.y - 2, 2);
+  } else if (node.kind === 'dead_tree') {
+    spawnPickup(world, 'wood', node.x - 3, node.y + 2, 2);
+    if (world.rng() < 0.35) spawnPickup(world, 'ember_shard', node.x + 4, node.y - 2, 1);
   } else if (node.kind === 'bush') {
     spawnPickup(world, 'berries', node.x, node.y, 2);
+  } else if (node.kind === 'iron_ore') {
+    spawnPickup(world, 'iron', node.x - 3, node.y, 1);
+    spawnPickup(world, 'iron', node.x + 4, node.y + 2, 1);
+  } else if (node.kind === 'ember_node') {
+    spawnPickup(world, 'ember_shard', node.x - 2, node.y, 1);
+    spawnPickup(world, 'ember_shard', node.x + 3, node.y + 2, 1);
   } else {
     spawnPickup(world, 'stone', node.x - 3, node.y, 1);
     spawnPickup(world, 'stone', node.x + 4, node.y + 2, 2);
@@ -423,6 +457,22 @@ export function updateWorldEntities(world, dt, camera) {
       }
       if (world.phase === 'night') {
         s.hp = Math.max(0, s.hp - 0.5 * mods.torchBurnScale * dt);
+      }
+    } else if (s.kind === 'beacon' && s.lit && s.hp > 0) {
+      s.burnTimer = (s.burnTimer || 0) - dt;
+      if (s.burnTimer <= 0) {
+        s.burnTimer = 0.1;
+        world.particles.push({
+          x: s.x + (world.rng() - 0.5) * 8,
+          y: s.y - 16,
+          vx: (world.rng() - 0.5) * 16,
+          vy: -28 - world.rng() * 20,
+          life: 0.7,
+          maxLife: 0.7,
+          size: 2,
+          color: world.rng() < 0.5 ? '#ffe066' : '#ff7b29',
+          lit: true,
+        });
       }
     } else if (s.kind === 'bear_trap') {
       if (s.rearmTimer > 0) {
@@ -470,7 +520,19 @@ export function updateWorldEntities(world, dt, camera) {
     world.weatherTimer = world.phase === 'night' ? 0.16 : 0.24;
     const vx = camera.x + world.rng() * camera.viewW;
     const vy = camera.y + world.rng() * camera.viewH;
-    if (world.phase === 'day') {
+    if (getBiomeAt(world, vx, vy) === 'ash_wastes') {
+      world.particles.push({
+        x: vx,
+        y: vy + 10,
+        vx: (world.rng() - 0.5) * 14,
+        vy: -16 - world.rng() * 14,
+        life: 1.4,
+        maxLife: 1.4,
+        size: 2,
+        color: world.rng() < 0.45 ? '#ff7b29' : '#9d95ad',
+        lit: true,
+      });
+    } else if (world.phase === 'day') {
       world.particles.push({
         x: vx,
         y: vy - 20,

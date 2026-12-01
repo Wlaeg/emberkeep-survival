@@ -59,25 +59,39 @@ export function getWeatherModifiers(world) {
 export function getNightThreatForecast(day, weatherKind) {
   if (day === 1) {
     return {
-      title: 'NIGHT 1 · SHADOW WOLVES PROWL',
-      detail: 'Feed the campfire and watch the firelight perimeter',
+      title: 'NIGHT 1/7 · SHADOW WOLVES PROWL',
+      detail: 'Feed the campfire and gather Iron & Shards up north!',
+    };
+  }
+  if (day === 5) {
+    return {
+      title: 'NIGHT 5/7 · ASH CHIEFTAIN BOSS APPROACHES!',
+      detail: 'Massive beast drops 3 Wolf Pelts! Watch ember spitters!',
+    };
+  }
+  if (day >= 7) {
+    return {
+      title: `NIGHT ${day}/7 · FINAL SIEGE · LIGHT THE BEACON!`,
+      detail: 'Endure till dawn or ignite the Beacon to win!',
     };
   }
   if (weatherKind === 'rain') {
     return {
-      title: `NIGHT ${day} · RAIN & EMBER BATS`,
+      title: `NIGHT ${day}/7 · RAIN & EMBER BATS`,
       detail: 'Rain drains fire faster — flying bats bypass ground spikes!',
     };
   }
   if (weatherKind === 'fog') {
     return {
-      title: `NIGHT ${day} · DENSE FOG · FOG STALKERS`,
-      detail: 'Low visibility — Fog Stalkers resist axes, sweep Torch!',
+      title: `NIGHT ${day}/7 · FOG STALKERS & SPITTERS`,
+      detail: 'Stalkers resist axes (use Torch) · Close in on Ash Spitters!',
     };
   }
   return {
-    title: `NIGHT ${day} · PACK & EMBER BATS`,
-    detail: 'Alpha wolves and Ember Bats close in from the dark!',
+    title: `NIGHT ${day}/7 · ${day >= 3 ? 'ASH SPITTERS & PACK' : 'PACK & EMBER BATS'}`,
+    detail: day >= 3
+      ? 'Dodge ranged ember bolts — close-range Axe hits Spitters for 1.5x!'
+      : 'Alpha wolves and Ember Bats close in from the dark!',
   };
 }
 
